@@ -126,7 +126,7 @@ class Result(BaseModel):
 
     @property
     def stubbed_stages(self) -> list[str]:
-        """Stages that returned mock data (data/fixtures/mock_26161516_2025.json) instead of real results."""
+        """Stages that returned mock data instead of real results (none since CIPW-24; kept for saved results)."""
         return [s.stage for s in self.stages if s.status == "stub"]
 
     @property

@@ -18,3 +18,17 @@ os.environ["FIDES_AUTH__ADMIN_PASSWORD"] = ""
 from src.settings import get_settings  # noqa: E402
 
 get_settings().apply_tesseract()
+
+
+import pytest  # noqa: E402
+
+
+@pytest.fixture
+def llm_settings():
+    """Settings with an AI model connected (a key, not offline, prices set); the tests give it a fake `ask`."""
+    from pydantic import SecretStr
+
+    s = get_settings().model_copy(deep=True)
+    s.offline, s.llm.api_key = False, SecretStr("test-key")
+    s.llm.price_in_per_mtok, s.llm.price_out_per_mtok = 0.4, 2.0
+    return s

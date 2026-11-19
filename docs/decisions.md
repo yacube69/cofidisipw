@@ -2,6 +2,14 @@
 
 Log of project decisions. Newest first. Format: date, decision, reason.
 
+## 2026-11-19 — The pipeline runs the real AI report and its number check; no stub is left (CIPW-24, CIPW-17)
+
+- **`report`** asks the language model through `generate.generate_report` (English, translated into `report.language` with `translate_report`, the path whose Czech was reviewed). Tokens and cost go into `Result.llm_usage`, the model and the prompt into `audit`.
+- **Fallback to the rule-based assessment** when there is no model (offline, no key), when the model failed (warning in `Result.warnings`), and in `recompute` after a correction by a person. A failing model never fails the run, and nobody pays for a new AI report for every corrected number.
+- **`check_numbers`** is real: `src/report/numbercheck.py` looks every number of the report's text up in the numbers of the assessment input (tolerance by the decimals printed, scales full / thousand / million / billion, small whole numbers and the years around the period allowed). The result is `number_check` (`numbers_found`, `unverified`, `passed`) and a warning for each unverified number; it never changes the report.
+- **Mock helpers removed** from `src/pipeline.py`; `data/fixtures/mock_26161516_2025.json` stays for the tests of the report format. The `stub` status stays in the model for results saved earlier.
+- **Integration test** `tests/test_pipeline_report.py`: a digital and a scanned ground-truth file from the PDF to the checked AI report (fake model), the failure paths, `recompute`, `--skip-report`, and a batch with a broken file.
+
 ## 2026-11-15 — Review of the lead on the rating and the LLM path (CIPW-16)
 
 - **R9 rates only what is rated.** A company without any bankruptcy score keeps "no rating" (R4) when the partial rating is off, however many red ratios it has; with the partial rating on, R7/R8 give the rating and R9 can raise it. Before, R9 also rated companies without a score, so switching the partial rating off did not switch it off. In the app (partial rating on) nothing changes.
