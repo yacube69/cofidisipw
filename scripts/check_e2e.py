@@ -39,8 +39,10 @@ def main(argv: list[str]) -> int:
     rating = (report.get("rating") or {}).get("value")
     company = view.get("display_name") or "?"
     read = f"total assets {total:,.0f} CZK" if total is not None else "nothing read"
-    print(f"{view['file']}: {company}; {read}; rating {rating}; source {report.get('source')}; "
-          f"stages {sorted(set(status.values()))}")  # fmt: skip
+    pages = {k: v for k, v in (view.get("pages") or {}).items() if v}
+    scores = ", ".join(f"{m['key']} {m['current']['score']}" for m in (view.get("bankruptcy") or {}).get("models", []))
+    print(f"{view['file']}: {company}; {read}; pages {pages}; scores {scores or '-'}; rating {rating}; "
+          f"source {report.get('source')}; stages {sorted(set(status.values()))}")  # fmt: skip
     for problem in problems:
         print(f"  PROBLEM: {problem}")
     return 1 if problems else 0
