@@ -68,42 +68,50 @@ class ReportRun:
 CHARS_PER_TOKEN = 2.5  # a cautious guess for Czech text and JSON: more tokens than characters / 4
 
 
-def check_cost_cap(system: str, user: str, settings: Settings, max_tokens: int = MAX_TOKENS) -> None:
-    """Refuse the call, before anything is sent, when it could cost more than `llm.max_cost_usd`: the estimated input
-    plus an answer of `max_tokens` (the most a report needs), at the prices of `settings.llm` (prices at 0 count
+def check_cost_cap(
+    system: str, user: str, settings: Settings, max_tokens: int = MAX_TOKENS, spent: float = 0.0
+) -> None:
+    """Refuse the call, before anything is sent, when the report could cost more than `llm.max_cost_usd`: what the
+    report has cost so far (`spent`: the English call, when this is its translation), plus the estimated input and
+    an answer of `max_tokens` (the most a report needs), at the prices of `settings.llm` (prices at 0 count
     nothing). A cut-off answer is paid for and then dropped, so the answer is not shortened to fit: the call does not
     start. Raises `LlmError`."""
     estimated_in = int((len(system) + len(user)) / CHARS_PER_TOKEN) + 1
-    worst = cost_usd(estimated_in, max_tokens, settings)
+    worst = spent + cost_usd(estimated_in, max_tokens, settings)
     if worst > settings.llm.max_cost_usd:
         raise LlmError(
-            f"a call could cost USD {worst:.2f} (about {estimated_in} input tokens and an answer of up to "
-            f"{max_tokens}), above llm.max_cost_usd ({settings.llm.max_cost_usd:.2f}); nothing was sent"
+            f"the report could cost USD {worst:.2f} (USD {spent:.2f} already spent, about {estimated_in} input tokens "
+            f"and an answer of up to {max_tokens}), above llm.max_cost_usd ({settings.llm.max_cost_usd:.2f}); "
+            "nothing was sent"
         )
 
 
-def default_ask(settings: Settings | None = None) -> Ask:
+def default_ask(settings: Settings | None = None, spent: float = 0.0) -> Ask:
     """The model of `settings.llm` through `src.llm.ask_json`: Mistral, own server, offline mode refused. The cost
-    cap is checked before the call (`check_cost_cap`)."""
+    cap is checked before the call (`check_cost_cap`); `spent` is what the report has cost already."""
     settings = settings or get_settings()
 
     def ask(system: str, user: str) -> Reply:
-        check_cost_cap(system, user, settings)
+        check_cost_cap(system, user, settings, spent=spent)
         return ask_json(system, user, settings, max_tokens=MAX_TOKENS)
 
     return ask
 
 
-def _ask(run: ReportRun, ask: Ask, settings: Settings, system: str, user: str) -> dict[str, Any]:
+def _ask(
+    run: ReportRun, ask: Ask, settings: Settings, system: str, user: str, spent: float = 0.0
+) -> dict[str, Any]:
     """One call: the tokens and the cost go into the run. The cap is checked before the call (`check_cost_cap`); an
-    answer that is still above it (the estimate was too low) is kept, with a warning: it is paid for."""
+    answer that is still above it (the estimate was too low) is kept, with a warning: it is paid for. `spent` is the
+    cost of the English call when this is its translation: the cap is the one of the whole report."""
     reply = ask(system, user)
     run.model = reply.model
     run.input_tokens, run.output_tokens = reply.usage.input_tokens, reply.usage.output_tokens
     run.cost_usd = reply.usage.cost_usd
-    if reply.usage.cost_usd > settings.llm.max_cost_usd:
+    if spent + reply.usage.cost_usd > settings.llm.max_cost_usd:
         run.warnings.append(
-            f"the call cost USD {reply.usage.cost_usd:.2f}, above llm.max_cost_usd ({settings.llm.max_cost_usd:.2f})"
+            f"the report cost USD {spent + reply.usage.cost_usd:.2f}, above llm.max_cost_usd "
+            f"({settings.llm.max_cost_usd:.2f})"
         )
     return reply.data
 
@@ -303,10 +311,11 @@ def translate_report(
             raise ValueError("there is no English report to translate")
         run.raw = _ask(
             run,
-            ask or default_ask(settings),
+            ask or default_ask(settings, spent=english.cost_usd),
             settings,
             build_prompt(language, prompt_path),
             translation_user_message(english.report),
+            spent=english.cost_usd,
         )
         run.report = AssessmentReport.model_validate(_clean(run.raw, language))
         run.report.rating.value = english.report.rating.value  # not the model's to change

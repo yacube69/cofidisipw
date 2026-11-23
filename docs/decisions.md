@@ -2,6 +2,15 @@
 
 Log of project decisions. Newest first. Format: date, decision, reason.
 
+## 2026-11-23 — Review of the lead on CIPW-24 (PR #110): nine points
+
+- **Stale data after a correction (1):** `stage_check_numbers` sets `number_check = None` whenever it skips, and a rule-based report clears `audit.model` and `audit.prompt_version`, so the app and the PDF never say "every number traced" under the rules' text.
+- **Confirming a value (2):** a confirmation changes no amount, so `correct` calls `recompute(..., keep_report=True)` and the AI report stays when `rate()` and `recommend()` give the same rating and recommendation level as the report has (the recommendation is made again, the number check runs again). Otherwise the rule-based report is shown. A changed amount always gives the rule-based report.
+- **Number check (3, 5, 8):** a number is compared with the numbers of its kind, not with all of them at four scales: amounts (a scale word or currency) with the amounts in that scale, percentages with the percentages, other numbers with the other numbers. Whole numbers 0 to 60 pass only without a %, a scale word or a currency. The sign counts: a figure that is negative in the input needs a minus or a word like loss, negative, fell before it; an amount that is positive after the word loss fails. The limit: a loss word near a positive figure is judged only for amounts. The years come from `company.period_end`; the worsening limit of the settings may be repeated.
+- **Warnings and a failing translation (4, 9):** the warnings of the English call are kept with the translation; when only the translation fails, the paid English report is shown with a warning.
+- **Cost cap per report (6):** `check_cost_cap(..., spent)` counts what the English call cost, so the translation cannot take the report over `llm.max_cost_usd`.
+- **Audit (7):** `audit.model` is the model that answered (`run.model`), and `audit.prompt_version` carries the translation prompt after a `+`.
+
 ## 2026-11-19 — The pipeline runs the real AI report and its number check; no stub is left (CIPW-24, CIPW-17)
 
 - **`report`** asks the language model through `generate.generate_report` (English, translated into `report.language` with `translate_report`, the path whose Czech was reviewed). Tokens and cost go into `Result.llm_usage`, the model and the prompt into `audit`.

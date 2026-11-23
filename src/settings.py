@@ -127,7 +127,9 @@ class LlmSettings(BaseModel):
     max_retries: int = Field(4, ge=0, description="Retries when the service is busy (HTTP 429 or 503).")
     price_in_per_mtok: float = Field(0.0, ge=0, description="USD per million input tokens; 0 = cost not counted.")
     price_out_per_mtok: float = Field(0.0, ge=0, description="USD per million output tokens.")
-    max_cost_usd: float = Field(0.50, gt=0, description="Upper limit for one AI report; the report stops above it.")
+    max_cost_usd: float = Field(
+        0.50, gt=0, description="Upper limit for one AI report, its translation included; a call over it is refused."
+    )
     api_key: SecretStr | None = Field(None, description="From MISTRAL_API_KEY in the environment or .env only.")
 
 

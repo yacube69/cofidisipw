@@ -5,37 +5,122 @@ that is in no field of the input is a number the model made up or miscalculated,
 This check runs after the report, with no model: it reads the numbers of the report's text (not of the rating
 criteria, which the code writes) and looks each one up among the numbers of the input.
 
-A number matches when it equals a number of the input as printed: with the decimals it has (`0.55` matches 0.5468,
-`58.2 million` matches 58 213 040) and in the scales the report prints amounts in (full, thousand, million,
-billion; Czech `mil.`, `mld.`). Small whole numbers (0 to 60: counts, days, the day of a date) and the years
-around the period are always allowed. The check says what it found; it never changes the report.
+What a number is compared with depends on how the report prints it (a number is never compared with every number
+of the input at every scale, which let invented figures through):
+
+* an amount (a scale word or a currency after it: "58.2 million", "29,46 mld. Kč", "524 000 Kč"): the amounts of
+  the key figures, in the scale the word says (full, thousand, million, billion);
+* a percentage ("7.2 %"): the percentages of the input (ratios in %, changes in %, benchmarks in percent, the
+  probabilities of the models) and nothing else;
+* any other number: the other numbers of the input as printed (ratios, scores, thresholds and the digits of its
+  texts), with the decimals the report prints (`0.55` matches 0.5468).
+
+Whole numbers from 0 to 60 without a % sign, a scale word or a currency (counts, days, "3 of 4 checks") and the
+years around the period are always allowed. The sign counts: a loss is not a profit (see `_sign_ok` for what is
+checked and what is not). The check says what it found; it never changes the report.
 """
 
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from typing import Any
 
 from src.report.generate import _NUMBER
 
-SCALES = (1.0, 1e3, 1e6, 1e9)  # CZK amounts in full, thousands (rule-based text), millions, billions (`tables.amount`)
+# CZK amounts: in full, in thousands, in millions, in billions (`tables.amount`; Czech `tis.`, `mil.`, `mld.`)
+_SCALE_WORDS: list[tuple[re.Pattern[str], float]] = [
+    (re.compile(r"\s*(?:billions?|miliard\w*|mld\b\.?)", re.I), 1e9),
+    (re.compile(r"\s*(?:millions?|milion\w*|mln\b\.?|mil\b\.?)", re.I), 1e6),
+    (re.compile(r"\s*(?:thousands?|tis[ií]c\w*|tis\b\.?)", re.I), 1e3),
+]
+_CURRENCY = re.compile(r"\s*(?:CZK|Kč|Kc|korun\w*)", re.I)
+_PERCENT = re.compile(r"\s*(?:%|per ?cent|procent\w*)", re.I)
 SMALL_WHOLE = range(0, 61)  # counts of ratios, days of a date, "3 of 4 checks": not data of the input
 
+# words before a number that say it is negative (or a fall); a negative figure printed without a minus needs one
+_NEGATIVE = re.compile(
+    r"loss|deficit|negative|fell|fall|declin|decreas|drop|down|lower|reduc|shr[ua]nk|worse|"
+    r"ztrát|záporn|pokles|propad|sníž|klesl|zhorš",
+    re.I,
+)
+_LOSS = re.compile(r"\b(?:loss(?:es)?|deficit|ztrát\w*)\b", re.I)  # a loss in front of an amount that is a profit
+_CONTEXT = 40  # characters before a number that are read for the sign words
 
-def _numbers(obj: Any, out: set[float]) -> None:
-    """Every number of the input: numeric values and the digits inside its texts (names, dates, periods)."""
+Known = dict[float, set[int]]  # value -> the signs it has in the input (0: unknown, the digits of a text)
+
+
+def _add(bucket: Known, value: float, sign: int | None = None) -> None:
+    bucket.setdefault(abs(value), set()).add(sign if sign is not None else (value > 0) - (value < 0))
+    if value == 0:
+        bucket[0.0].add(0)
+
+
+def _numeric(obj: Any, bucket: Known) -> None:
     if isinstance(obj, bool) or obj is None:
         return
     if isinstance(obj, (int, float)):
-        out.add(abs(float(obj)))
+        _add(bucket, float(obj))
     elif isinstance(obj, dict):
         for value in obj.values():
-            _numbers(value, out)
+            _numeric(value, bucket)
     elif isinstance(obj, list):
         for value in obj:
-            _numbers(value, out)
-    elif isinstance(obj, str):
-        out.update(float(m) for m in re.findall(r"\d+(?:\.\d+)?", obj))
+            _numeric(value, bucket)
+
+
+def _digits(obj: Any, bucket: Known) -> None:
+    """The digits inside the texts of the input (names, dates, periods, the thresholds in the zones' text)."""
+    if isinstance(obj, str):
+        for m in re.findall(r"\d+(?:\.\d+)?", obj):
+            _add(bucket, float(m), 0)
+    elif isinstance(obj, dict):
+        for value in obj.values():
+            _digits(value, bucket)
+    elif isinstance(obj, list):
+        for value in obj:
+            _digits(value, bucket)
+
+
+def _buckets(data: dict[str, Any], allowed: Iterable[float]) -> tuple[Known, Known, Known]:
+    """(amounts in CZK, percentages, other numbers) of the input."""
+    amounts: Known = {}
+    for figure in (data.get("key_figures") or {}).values():
+        for period in ("current", "prior"):
+            _numeric(figure.get(period), amounts)
+
+    percents: Known = {}
+    plain: Known = {}
+    for figure in (data.get("key_figures") or {}).values():
+        _numeric(figure.get("change_pct"), percents)
+    for ratio in data.get("ratios") or []:
+        if ratio.get("unit") == "%":
+            for period in ("current", "prior"):
+                _numeric((ratio.get(period) or {}).get("value"), percents)
+            _numeric(ratio.get("change"), percents)  # percentage points
+    for model in data.get("bankruptcy") or []:
+        for period in ("current", "prior"):
+            probability = (model.get(period) or {}).get("probability")
+            if probability is not None:
+                _numeric(probability, percents)
+                _numeric(probability * 100, percents)  # kept as a fraction or as a percentage
+    for item in ((data.get("benchmarks") or {}).get("industry_benchmarks") or {}).values():
+        if isinstance(item, dict) and str(item.get("unit")).startswith("percent"):
+            _numeric(item.get("value"), percents)
+    for value in allowed:  # the project's own thresholds (settings), e.g. the worsening limit of the prompt
+        _numeric(float(value), percents)
+        _numeric(float(value), plain)
+
+    for key, part in data.items():
+        if key != "key_figures":
+            _numeric(part, plain)
+    for figure in (data.get("key_figures") or {}).values():
+        _numeric(figure.get("change_pct"), plain)
+    _digits(data, plain)
+    for source in (percents, amounts):  # a percentage or an amount written without its sign or word
+        for value, signs in source.items():
+            plain.setdefault(value, set()).update(signs)
+    return amounts, percents, plain
 
 
 def _texts(report: dict[str, Any]) -> list[str]:
@@ -51,37 +136,94 @@ def _texts(report: dict[str, Any]) -> list[str]:
     ]
 
 
-def _parse(token: str) -> tuple[float, int] | None:
-    """(value, printed decimals) of a number as the report prints it; None for what is not a number."""
-    clean = token.replace(" ", "").replace(" ", "").replace(" ", "").replace("−", "-").replace(",", ".")
+def _parse(token: str) -> tuple[float, int, bool] | None:
+    """(value, printed decimals, printed with a minus) of a number as the report prints it; None if not a number."""
+    clean = token.replace(" ", "").replace(" ", "").replace(" ", "").replace("−", "-").replace(",", ".")
     try:
-        value = abs(float(clean))
+        value = float(clean)
     except ValueError:
         return None
-    return value, len(clean.split(".")[1]) if "." in clean else 0
+    return abs(value), len(clean.split(".")[1]) if "." in clean else 0, clean.startswith("-")
 
 
-def check_numbers(report: dict[str, Any], data: dict[str, Any]) -> dict[str, Any]:
-    """`{"numbers_found": n, "unverified": [numbers as printed], "passed": bool}` for a report and its input."""
-    known: set[float] = set()
-    _numbers(data, known)
-    known.update(float(n) for n in SMALL_WHOLE)
-    period = data.get("period_end") or ""
+def _matches(known: Known, value: float, decimals: int, scale: float = 1.0) -> set[int] | None:
+    """The signs of the numbers of `known` that equal `value` (printed in `scale`) to its printed decimals."""
+    half = 0.5 * 10 ** (-decimals) * scale
+    signs: set[int] = set()
+    for number, number_signs in known.items():
+        if abs(value * scale - number) <= half * 1.001 + 1e-9:
+            signs |= number_signs
+    return signs or None
+
+
+def _sign_ok(signs: set[int], printed_negative: bool, before: str, amount: bool) -> bool:
+    """The sign of a number that was found. What is checked, and what is not:
+
+    * printed with a minus: the input must have a negative number there;
+    * a figure that is only negative in the input (a loss, negative equity, a fall): the words before it must say
+      so (loss, negative, fell, ...) or it must be printed with a minus: "a profit of 396.01 million" for a loss of
+      396 011 000 is wrong;
+    * an amount that is only positive in the input, after the word loss: wrong. Other uses of the sign words with a
+      positive figure ("a decline in revenue to 5 million") are not judged: the limit of a check by words.
+    """
+    if 0 in signs:
+        return True
+    if printed_negative:
+        return -1 in signs
+    if signs == {-1}:
+        return bool(_NEGATIVE.search(before))
+    return not (amount and signs == {1} and _LOSS.search(before))
+
+
+def check_numbers(report: dict[str, Any], data: dict[str, Any], allowed: Iterable[float] = ()) -> dict[str, Any]:
+    """`{"numbers_found": n, "unverified": [numbers as printed], "passed": bool}` for a report and its input.
+    `allowed`: numbers of the settings the text may repeat (the worsening limit of the prompt, in %)."""
+    amounts, percents, plain = _buckets(data, allowed)
+    period = str((data.get("company") or {}).get("period_end") or "")
     year = int(period[:4]) if period[:4].isdigit() else None
-    if year:
-        known.update(float(y) for y in range(year - 3, year + 2))
+    years = {str(y) for y in range(year - 3, year + 2)} if year else set()
 
     found, unverified = 0, []
     for text in _texts(report):
+        end = 0
         for match in _NUMBER.finditer(text):
             token = match.group(0).strip()
+            before, after = text[max(end, match.start() - _CONTEXT) : match.start()], text[match.end() :]
+            end = match.end()
             parsed = _parse(token)
             if parsed is None:
                 continue
             found += 1
-            value, decimals = parsed
-            half = 0.5 * 10 ** (-decimals)
-            if not any(abs(value * scale - n) <= half * scale * 1.001 + 1e-9 for scale in SCALES for n in known):
+            value, decimals, negative = parsed
+            if token in years:
+                continue
+            if value == int(value) and decimals == 0 and int(value) in SMALL_WHOLE and not _has_unit(after):
+                continue
+            if not _verified(value, decimals, negative, before, after, amounts, percents, plain):
                 if token not in unverified:
                     unverified.append(token)
     return {"numbers_found": found, "unverified": unverified, "passed": not unverified}
+
+
+def _has_unit(after: str) -> bool:
+    """A percent sign, a scale word or a currency follows: the number is an amount or a percentage, not a count."""
+    return bool(_PERCENT.match(after) or _CURRENCY.match(after) or any(p.match(after) for p, _ in _SCALE_WORDS))
+
+
+def _verified(
+    value: float, decimals: int, negative: bool, before: str, after: str, amounts: Known, percents: Known, plain: Known
+) -> bool:
+    scale = next((s for pattern, s in _SCALE_WORDS if pattern.match(after)), None)
+    if scale is not None:  # an amount in the scale the word says
+        signs = _matches(amounts, value, decimals, scale)
+        return signs is not None and _sign_ok(signs, negative, before, amount=True)
+    if _CURRENCY.match(after):  # an amount in full
+        signs = _matches(amounts, value, decimals)
+        return signs is not None and _sign_ok(signs, negative, before, amount=True)
+    if _PERCENT.match(after):  # a percentage: only the percentages of the input
+        signs = _matches(percents, value, decimals)
+        return signs is not None and _sign_ok(signs, negative, before, amount=False)
+    signs = _matches(plain, value, decimals)
+    if signs is None and decimals == 0 and value >= 1000:  # an amount in full without its currency
+        signs = _matches(amounts, value, decimals)
+    return signs is not None and _sign_ok(signs, negative, before, amount=False)

@@ -5,16 +5,26 @@ import pytest
 from src.report.numbercheck import check_numbers
 
 DATA = {
-    "period_end": "2025-12-31",
-    "key_figures": {"total_assets": {"current": 29_460_000_000.0}, "equity": {"current": 176_520_000.0}},
-    "ratios": [{"key": "current_ratio", "current": {"value": 1.4083}}],
-    "bankruptcy": [{"name": "IN05", "current": {"score": 0.5468}}],
-    "company": "Mondi Štětí a.s. 2025",
+    "company": {"name": "Mondi Štětí a.s. 2025", "period_end": "2025-12-31"},
+    "key_figures": {
+        "total_assets": {"current": 29_460_000_000.0, "prior": 28_000_000_000.0, "change_pct": 5.2},
+        "equity": {"current": 176_520_000.0, "prior": 150_000_000.0, "change_pct": 17.7},
+        "profit_for_period": {"current": -396_011_000.0, "prior": 80_000_000.0, "change_pct": -595.0},
+    },
+    "ratios": [
+        {"key": "current_ratio", "unit": "x", "current": {"value": 1.4083}, "prior": {"value": 1.3}, "change": 0.1083},
+        {"key": "debt_ratio", "unit": "%", "current": {"value": 72.9384}, "prior": {"value": 73.4}, "change": -0.4616},
+    ],
+    "bankruptcy": [{"name": "IN05", "current": {"score": 0.5468, "probability": None}, "prior": {"score": 0.7}}],
 }
 
 
 def _report(*sentences: str, reasoning: str = "x") -> dict:
     return {"summary": " ".join(sentences), "rating": {"reasoning": reasoning}}
+
+
+def _unverified(text: str, **kwargs) -> list[str]:
+    return check_numbers(_report(text), DATA, **kwargs)["unverified"]
 
 
 @pytest.mark.parametrize(
@@ -25,7 +35,11 @@ def _report(*sentences: str, reasoning: str = "x") -> dict:
         "Equity 176 520 000 CZK and 176 520 thousand CZK.",  # in full and in thousands
         "Celková aktiva jsou 29,46 mld. Kč, ukazatel likvidity 1,41, skóre 0,55.",  # Czech comma, mld., decimals
         "At 31 December 2025 and 2024, two of 4 checks.",  # the period's years, small whole numbers
-        "IN05 and Altman Z′ are below 0.01.",  # the name's digits are in the data; 0.01 is a bound as printed
+        "IN05 is below 0.55; the debt ratio is 72.9 %, up from 73,4 %.",  # a percentage of the input, as printed
+        "The assets grew by 5.2 % and equity by 17,7 %.",  # a change in percent
+        "The equity ratio changed by -0.46 percentage points: the debt ratio fell 0.5 %.",  # a change, rounded
+        "A loss of 396.01 million CZK and negative profit of -396,01 mil. Kč.",  # the loss as a loss
+        "The profit fell by 595.0 % against the prior year.",  # a fall is a negative change
     ],
 )
 def test_numbers_that_are_in_the_data_pass(text):
@@ -43,6 +57,63 @@ def test_precision_is_the_one_the_report_prints():
     assert check_numbers(_report("Current ratio 1.41."), DATA)["passed"]
     assert not check_numbers(_report("Current ratio 1.42."), DATA)["passed"]  # a rounding that does not hold
     assert check_numbers(_report("Current ratio 1.4083."), DATA)["passed"]  # as many decimals as the data has
+
+
+def test_an_invented_whole_percentage_is_not_a_small_number():
+    # 0 to 60 pass without a % sign (counts, days), a percentage must be one of the input
+    assert _unverified("The share is 35 %.") == ["35"]
+    assert _unverified("It is 35 percent of revenue.") == ["35"]
+    assert _unverified("Seven of 35 checks.") == []  # a count
+    assert _unverified("A profit of 35 million CZK.") == ["35"]  # an amount with its word is not a count
+
+
+def test_a_percentage_is_compared_with_percentages_only():
+    # 1.41 is a ratio of the input, not a percentage; 29.46 is a total of assets in billions, not a percentage
+    assert _unverified("Current ratio 1.41 %.") == ["1.41"]
+    assert _unverified("The score is 0.55 %.") == ["0.55"]
+    assert _unverified("The debt ratio is 72.9 %.") == []
+
+
+def test_an_amount_needs_the_scale_of_its_word():
+    assert _unverified("Equity is 176.52 billion CZK.") == ["176.52"]  # millions in the input, not billions
+    assert _unverified("Equity is 176.52 million CZK.") == []
+    assert _unverified("Equity is 0.18 billion CZK.") == []  # 0.18 billion is 176.52 million at two decimals
+    assert _unverified("Equity is 176.52 CZK.") == ["176.52"]  # no scale word: full CZK
+
+
+def test_a_number_is_not_matched_at_every_scale_of_every_figure():
+    # 58.21 million is in no field; at four scales against all fields of the input it used to match something
+    assert _unverified("Assets 58.21 million, 29.46 million and 28 thousand CZK.") == ["58.21", "29.46", "28"]
+
+
+def test_a_loss_is_not_a_profit():
+    assert _unverified("A profit of 396.01 million CZK.") == ["396.01"]  # the input has a loss of 396 011 000
+    assert _unverified("A loss of 396.01 million CZK.") == []
+    assert _unverified("The profit was -396.01 million CZK.") == []
+    assert _unverified("Negative profit of 396 011 thousand CZK.") == []
+
+
+def test_a_loss_is_not_a_profit_the_other_way_round():
+    assert _unverified("A loss of 176.52 million CZK in equity.") == ["176.52"]  # equity is positive
+    assert _unverified("Equity of -176.52 million CZK.") == ["-176.52"]  # printed with a minus
+    assert _unverified("Equity of 176.52 million CZK, after a profit of 80 million CZK.") == []
+
+
+def test_a_change_without_a_minus_needs_a_word_that_says_it_fell():
+    assert _unverified("Revenue is 595.0 % of the prior year.") == ["595.0"]  # nothing says it fell
+    assert _unverified("Revenue fell 595.0 %.") == []
+
+
+def test_the_years_around_the_period_come_from_the_company_block():
+    assert _unverified("In 2023, 2024 and 2025.") == []
+    assert _unverified("In 2019.") == ["2019"]
+    assert _unverified("In 2026.") == []  # one year after the period (the next year's statements are filed)
+    assert check_numbers(_report("In 2024."), {**DATA, "company": {}})["unverified"] == ["2024"]
+
+
+def test_the_limits_of_the_settings_may_be_repeated():
+    assert _unverified("Worse by more than 20 %.") == ["20"]
+    assert _unverified("Worse by more than 20 %.", allowed=[20.0]) == []
 
 
 def test_every_text_field_is_read_but_not_the_recommendation():
