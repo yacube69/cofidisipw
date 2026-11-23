@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: read
+  contents: write # the offline image is added to the GitHub release of a tag
   packages: write
 
 jobs:
@@ -51,8 +51,15 @@ jobs:
       - name: Smoke test (Tesseract + Czech OCR inside the image)
         run: docker run --rm fides:ci python scripts/hello_ocr.py
 
+      - name: The app runs without root rights (CIPW-47)
+        run: |
+          uid=$(docker run --rm fides:ci id -u)
+          echo "uid $uid"
+          test "$uid" = "10001"
+
       - name: Pipeline test inside the image (digital sample statement, no LLM)
         run: |
+          mkdir -p /tmp/out && chmod 777 /tmp/out  # the container's user (uid 10001) writes the result here
           docker run --rm -v "$PWD/data:/workspace/data:ro" -v /tmp/out:/tmp/out fides:ci             python -m src.pipeline data/raw/25080776_2025_statement.pdf --skip-report --out /tmp/out
           # the audit block names the commit the image was built from (CIPW-45)
           python3 -c "import json, glob; a = json.load(open(glob.glob('/tmp/out/*.json')[0]))['audit']; assert a['git_commit'] == '${{ github.sha }}', a; print('audit', a['run_id'], a['settings_hash'])"
@@ -90,3 +97,18 @@ jobs:
             GIT_COMMIT=${{ github.sha }}
             GIT_DESCRIBE=${{ github.ref_name }}
           cache-from: type=gha
+
+      - name: Offline image and compose file for the release (CIPW-47, CIPW-49)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          image="ghcr.io/${{ github.repository }}:${version}"
+          docker pull "$image"  # exactly the published image
+          docker save "$image" | gzip -6 > "fides-${version}.tar.gz"
+          ls -lh "fides-${version}.tar.gz"
+          # release.yml creates the release of the tag: wait for it, then add the files (its notes stay as they are)
+          for i in $(seq 1 30); do gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 && break; sleep 10; done
+          gh release upload "$GITHUB_REF_NAME" "fides-${version}.tar.gz" docker-compose.yml --clobber

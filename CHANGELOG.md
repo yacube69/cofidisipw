@@ -2,6 +2,19 @@
 
 What changed for the people who use Fides, one section per version. The version is set in `pyproject.toml` (the web app's `web/package.json` must match, `tests/test_api.py` checks it). A tag `vX.Y.Z` publishes a GitHub release with the section of that version and the Docker image `ghcr.io/yacube69/cofidisipw:X.Y.Z` (`docs/run.md`).
 
+## Unreleased
+
+### Analysis
+
+- **One set of rating rules** (R1 to R9, `src/report/rating.py`, CIPW-16) decides the overall risk of the app, the PDF and the AI report. The rules work over every bankruptcy model, the reasoning is in Czech or English, and 1 red or 3 amber ratios give at least medium risk (R9). A company without an income statement gets a partial rating from the balance sheet (R7, R8).
+
+### Delivery
+
+- **The app in Docker runs without root rights,** as the user `fides` (uid 10001), who may write only `outputs/`. On Linux a mounted `./outputs` must belong to that user, or set `FIDES_UID` / `FIDES_GID` in `.env` (`docs/run.md`). A folder Fides cannot write gives a clear message at start.
+- **`docker-compose.yml` runs a release** (`0.3.1`), not the latest build; `docker compose up --build` builds the code you have.
+- **Offline image:** every GitHub release has the image as a file (`fides-<version>.tar.gz`, `docker load -i …`) and its `docker-compose.yml`, so Fides runs on a computer without internet.
+- **The command line in the container:** `docker compose run --rm fides python -m src.pipeline data/raw/<file>.pdf --out outputs/` (`docs/run.md`).
+
 ## 0.3.1 — 2026-11-12
 
 ### The app

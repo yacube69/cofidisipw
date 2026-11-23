@@ -32,7 +32,26 @@ Not sure which one? Take **A**: nothing but Docker has to be installed, and the 
 docker pull ghcr.io/yacube69/cofidisipw:main
 ```
 
-**With the repository cloned**, `docker compose up` does the same with the settings of `docker-compose.yml`: it keeps the database (`outputs/fides.db`) and the run logs in `outputs/` and restarts the app with Docker. Stop it with `docker compose down`.
+**With the repository cloned**, `docker compose up` runs the release named in `docker-compose.yml` (today `0.3.1`) with its settings: it keeps the database (`outputs/fides.db`) and the run logs in `outputs/` and restarts the app with Docker. `docker compose up --build` builds the image from the code you have instead. Stop it with `docker compose down`.
+
+**Without internet** (a demo laptop, a server without access to GHCR): every GitHub release has the image as a file, `fides-<version>.tar.gz`, and its `docker-compose.yml`.
+
+```bash
+docker load -i fides-0.3.1.tar.gz      # once; then the image is on the computer
+docker compose up                      # in the folder with docker-compose.yml
+```
+
+**The command line in the container** reads PDFs from the mounted `data/` and writes the results to `outputs/` (batch mode: a folder instead of a file):
+
+```bash
+docker compose run --rm fides python -m src.pipeline data/raw/26161516_2025_statement.pdf --out outputs/
+docker compose run --rm fides python -m src.pipeline data/raw/ --out outputs/
+```
+
+**No root rights.** The app runs in the container as the user `fides` (uid 10001), who may write only `outputs/`.
+- Docker Desktop (Windows, macOS) needs nothing more.
+- On Linux, a mounted `./outputs` must be writable for that user. Either set `FIDES_UID` and `FIDES_GID` in `.env` to the owner of the folder (`id -u`, `id -g`), or run `sudo chown -R 10001:10001 outputs`.
+- When the folder is not writable, Fides stops at start with the message "Fides cannot write its database …".
 
 The image is built for Intel/AMD processors. On a Mac with an Apple chip Docker Desktop runs it through emulation: it works, but OCR of a scan is slower.
 

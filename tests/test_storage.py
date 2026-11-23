@@ -54,6 +54,14 @@ def test_the_list_is_newest_first_and_per_owner(tmp_path, mondi):
     assert store.owner("r1") == (True, "pdvorak") and store.owner("x") == (False, None)
 
 
+def test_a_folder_fides_cannot_write_says_what_to_do(tmp_path):
+    """In Docker the app runs as uid 10001 (CIPW-47): a mounted outputs/ of another owner must give a clear message."""
+    blocked = tmp_path / "outputs"
+    blocked.write_text("a file where the folder should be", encoding="utf-8")
+    with pytest.raises(PermissionError, match="cannot write its database .*FIDES_UID"):
+        Store(blocked / "fides.db")
+
+
 def test_delete_and_keep_days(tmp_path, mondi):
     store = Store(tmp_path / "fides.db")
     store.save("old", mondi, None, None)

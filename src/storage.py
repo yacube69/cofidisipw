@@ -66,10 +66,17 @@ def _now() -> str:
 class Store:
     def __init__(self, path: Path):
         self.path = Path(path)
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self.connect() as db:
-            db.execute("PRAGMA journal_mode=WAL")
-            db.executescript(SCHEMA)
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with self.connect() as db:
+                db.execute("PRAGMA journal_mode=WAL")
+                db.executescript(SCHEMA)
+        except (OSError, sqlite3.OperationalError) as exc:
+            raise PermissionError(
+                f"Fides cannot write its database {self.path} ({exc}). In Docker the app runs as uid 10001: on Linux "
+                "set FIDES_UID / FIDES_GID in .env to the owner of outputs/, or `sudo chown -R 10001:10001 outputs` "
+                "(docs/run.md)."
+            ) from exc
 
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:

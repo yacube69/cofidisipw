@@ -8,5 +8,6 @@
       "extensions": ["ms-python.python", "charliermarsh.ruff"]
     }
   },
-  "forwardPorts": [8501]
+  "remoteUser": "fides",
+  "forwardPorts": [8000]
 }

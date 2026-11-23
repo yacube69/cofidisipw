@@ -1,8 +1,12 @@
 # Fides for one user: `docker compose up`, then open http://localhost:8000
+# Without internet: `docker load -i fides-<version>.tar.gz` (a file of the GitHub release), then `docker compose up`.
 services:
   fides:
-    image: ghcr.io/yacube69/cofidisipw:main
+    image: ghcr.io/yacube69/cofidisipw:0.3.1 # the release; `:main` is the latest build of main (for testing)
     build: .
+    # the app runs without root rights (uid 10001); on Linux set FIDES_UID / FIDES_GID in .env to the owner of
+    # ./outputs (`id -u`, `id -g`), or `sudo chown -R 10001:10001 outputs` (docs/run.md)
+    user: "${FIDES_UID:-10001}:${FIDES_GID:-10001}"
     ports:
       - "127.0.0.1:8000:8000" # only this computer; remove 127.0.0.1 to share it on a network
     env_file:

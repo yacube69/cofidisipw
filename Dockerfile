@@ -29,6 +29,14 @@ ARG GIT_COMMIT=""
 ARG GIT_DESCRIBE=""
 ENV FIDES_GIT_COMMIT=${GIT_COMMIT} FIDES_GIT_DESCRIBE=${GIT_DESCRIBE}
 
+# The app runs as a user without root rights (CIPW-47), uid 10001. It can write only outputs/: the database
+# (results, users), the run logs and the caches. The code is read-only for it, so no bytecode files are written.
+RUN useradd --create-home --uid 10001 --user-group fides \
+    && mkdir -p /workspace/outputs \
+    && chown fides:fides /workspace/outputs
+ENV PYTHONDONTWRITEBYTECODE=1
+USER fides
+
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health')"

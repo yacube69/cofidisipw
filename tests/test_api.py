@@ -1,6 +1,7 @@
 """CIPW-41: the HTTP API the web app runs on."""
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -18,10 +19,12 @@ def test_health():
 
 
 def test_one_version_for_the_api_the_web_app_and_the_results():
-    """pyproject.toml is the version; the web app shows the one in web/package.json, so both must agree."""
+    """pyproject.toml is the version; the web app shows the one in web/package.json, and docker-compose.yml runs the
+    image of that release (CIPW-47), so all three must agree: a release updates them together."""
     root = Path(__file__).resolve().parents[1]
     web = json.loads((root / "web" / "package.json").read_text(encoding="utf-8"))["version"]
-    assert app.version == package_version() == web
+    compose = re.search(r"image: ghcr\.io/yacube69/cofidisipw:(\S+)", (root / "docker-compose.yml").read_text("utf-8"))
+    assert app.version == package_version() == web == compose[1]
 
 
 def test_every_sample_opens_with_page_sizes_and_without_page_words():

@@ -76,12 +76,12 @@ All of them should end with `OK` / pass.
 | Workflow | Runs on | What it does |
 | --- | --- | --- |
 | `ci.yml` | every push to any branch, PRs from forks | installs Tesseract with Czech data, `ruff check`, `pytest` on Python 3.11 and 3.12, uploads the JUnit report; web app typecheck, `vitest` and build |
-| `docker.yml` | every push, `v*` tags | builds the image, runs the OCR smoke test, a pipeline run and the web app inside it; on `main` and tags publishes `ghcr.io/yacube69/cofidisipw` (`main`, `sha-…`, version tags) |
+| `docker.yml` | every push, `v*` tags | builds the image, checks that it runs without root rights, runs the OCR smoke test, a pipeline run and the web app inside it; on `main` and tags publishes `ghcr.io/yacube69/cofidisipw` (`main`, `sha-…`, version tags); on a tag also adds `fides-<version>.tar.gz` (`docker save`) and `docker-compose.yml` to the release |
 | `release.yml` | `v*` tags | creates a GitHub release with the version's section of `CHANGELOG.md` and notes generated from merged PRs |
 
 Tests never call the paid LLM API: `tests/conftest.py` empties the key and CI runs with empty `MISTRAL_API_KEY` and `ANTHROPIC_API_KEY`; LLM calls must be mocked (`tests/test_llm.py`).
 
-Release: set the version in `pyproject.toml` and `web/package.json`, add its section to `CHANGELOG.md`, then `git tag v1.0.0 && git push origin v1.0.0` → GitHub release + image `ghcr.io/yacube69/cofidisipw:1.0.0`.
+Release: set the version in `pyproject.toml`, `web/package.json` and the image of `docker-compose.yml` (`tests/test_api.py` checks they agree), add its section to `CHANGELOG.md`, then `git tag v1.0.0 && git push origin v1.0.0` → GitHub release + image `ghcr.io/yacube69/cofidisipw:1.0.0`, and the offline image `fides-1.0.0.tar.gz` and `docker-compose.yml` as files of the release.
 
 Run the published image locally (documents stay on your machine):
 
