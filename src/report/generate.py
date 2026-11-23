@@ -66,41 +66,36 @@ class ReportRun:
 
 
 CHARS_PER_TOKEN = 2.5  # a cautious guess for Czech text and JSON: more tokens than characters / 4
-MIN_ANSWER_TOKENS = 1000  # below this the report cannot be written: refuse before paying for a cut-off answer
 
 
-def answer_limit(system: str, user: str, settings: Settings, max_tokens: int = MAX_TOKENS) -> int:
-    """The most tokens the answer may have so that the call stays within `llm.max_cost_usd` (the prices of
-    `settings.llm`; with the prices at 0 the cost is not counted and nothing limits). Raises `LlmError` before the
-    call when even a short answer would be above the cap: an answer that is paid for and then dropped is paid again
-    at every rerun."""
-    llm = settings.llm
-    if not llm.price_out_per_mtok:
-        return max_tokens
+def check_cost_cap(system: str, user: str, settings: Settings, max_tokens: int = MAX_TOKENS) -> None:
+    """Refuse the call, before anything is sent, when it could cost more than `llm.max_cost_usd`: the estimated input
+    plus an answer of `max_tokens` (the most a report needs), at the prices of `settings.llm` (prices at 0 count
+    nothing). A cut-off answer is paid for and then dropped, so the answer is not shortened to fit: the call does not
+    start. Raises `LlmError`."""
     estimated_in = int((len(system) + len(user)) / CHARS_PER_TOKEN) + 1
-    spare = llm.max_cost_usd - cost_usd(estimated_in, 0, settings)
-    allowed = int(spare * 1e6 / llm.price_out_per_mtok)
-    if allowed < MIN_ANSWER_TOKENS:
+    worst = cost_usd(estimated_in, max_tokens, settings)
+    if worst > settings.llm.max_cost_usd:
         raise LlmError(
-            f"a call would cost more than llm.max_cost_usd ({llm.max_cost_usd:.2f}): about {estimated_in} input "
-            f"tokens, room for {max(allowed, 0)} answer tokens; nothing was sent"
+            f"a call could cost USD {worst:.2f} (about {estimated_in} input tokens and an answer of up to "
+            f"{max_tokens}), above llm.max_cost_usd ({settings.llm.max_cost_usd:.2f}); nothing was sent"
         )
-    return min(max_tokens, allowed)
 
 
 def default_ask(settings: Settings | None = None) -> Ask:
     """The model of `settings.llm` through `src.llm.ask_json`: Mistral, own server, offline mode refused. The cost
-    cap is applied before the call (`answer_limit`)."""
+    cap is checked before the call (`check_cost_cap`)."""
     settings = settings or get_settings()
 
     def ask(system: str, user: str) -> Reply:
-        return ask_json(system, user, settings, max_tokens=answer_limit(system, user, settings))
+        check_cost_cap(system, user, settings)
+        return ask_json(system, user, settings, max_tokens=MAX_TOKENS)
 
     return ask
 
 
 def _ask(run: ReportRun, ask: Ask, settings: Settings, system: str, user: str) -> dict[str, Any]:
-    """One call: the tokens and the cost go into the run. The cap is applied before the call (`answer_limit`); an
+    """One call: the tokens and the cost go into the run. The cap is checked before the call (`check_cost_cap`); an
     answer that is still above it (the estimate was too low) is kept, with a warning: it is paid for."""
     reply = ask(system, user)
     run.model = reply.model
@@ -267,6 +262,18 @@ def translation_user_message(report: AssessmentReport) -> str:
     return json.dumps(report.model_dump(exclude={"recommendation", "source"}), ensure_ascii=False, indent=1)
 
 
+def _rules_reasoning_in(run: ReportRun, english: ReportRun, data: dict[str, Any], language: str) -> None:
+    """When the English reasoning is the rules' text (the model's rating was replaced), the translation shows the
+    rules' text in `language` (`rate()`, the wording the app and the PDF show), not the model's translation of it."""
+    if english.report is None or english.report.rating.reasoning != english.rating.reasoning:
+        return  # the model's own paragraph: translated as it is
+    config = RatingConfig(disabled_rules=english.rating.disabled_rules, partial=english.rating.partial)
+    decision = rate(data, config, language)
+    if decision.value == english.rating.value and run.report is not None:
+        run.report.rating.reasoning = decision.reasoning
+        run.rating = decision
+
+
 def translate_report(
     english: ReportRun,
     data: dict[str, Any],
@@ -303,6 +310,7 @@ def translate_report(
         )
         run.report = AssessmentReport.model_validate(_clean(run.raw, language))
         run.report.rating.value = english.report.rating.value  # not the model's to change
+        _rules_reasoning_in(run, english, data, language)
         for name in ("strengths", "risks", "red_flags"):
             if len(getattr(run.report, name)) != len(getattr(english.report, name)):
                 raise ValueError(f"the translation changed the number of items in {name}")

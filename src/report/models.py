@@ -10,6 +10,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+INPUT_VERSION = 2  # the shape of the assessment input (`src/report/inputs.py`); the rules refuse another one
+
 RatingValue = Literal["low", "medium", "high"]
 
 
