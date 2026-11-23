@@ -145,7 +145,7 @@ A colleague on the same Wi-Fi or office network can open the app running on your
 
 ## D. On a Cofidis server
 
-What a shared server in Cofidis' network needs beyond section A; the questions for Cofidis are in CIPW-61.
+What a shared server in Cofidis' network needs beyond section A; the questions for Cofidis are in CIPW-61. Architecture, cost at scale and compliance: `docs/production.md`.
 
 | Topic | Today | Planned |
 | --- | --- | --- |
