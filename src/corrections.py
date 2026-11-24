@@ -4,7 +4,8 @@ A value to review is looked at on the page and then either confirmed (the readin
 amount typed, or one of the other readings picked). Either way it becomes `source: "manual"`: it is no longer flagged
 for review, the checks never turn its sign, and a failed check no longer makes a ratio unreliable through it
 (src/validation/review.py, src/ratios/engine.py). Every change is kept in `Result.audit.corrections`, and the
-checks, ratios, bankruptcy models, traffic lights and the assessment are computed again (`recompute`).
+checks, ratios, bankruptcy models, traffic lights and the assessment are computed again (`recompute`): a changed
+amount gives the rule-based assessment, a confirmed one keeps the AI report while its rating and recommendation hold.
 """
 
 from __future__ import annotations
@@ -49,4 +50,4 @@ def correct(
     target.needs_review = False
     target.confirmed_by = CONFIRMED_BY
     target.note = "confirmed by hand" if confirmed else f"corrected by hand, read as {target.raw or old!r}"
-    return recompute(fixed, settings)
+    return recompute(fixed, settings, keep_report=confirmed)  # a confirmed value keeps the AI report

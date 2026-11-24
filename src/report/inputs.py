@@ -14,11 +14,11 @@ from typing import Any
 from src.ratios.bankruptcy import BankruptcyReport
 from src.ratios.benchmarks import light
 from src.ratios.models import Ratio, RatioReport, RatioValue
+from src.report.models import INPUT_VERSION
 from src.result import Result
 from src.schema import FinancialStatements
 from src.validation.models import ValidationReport
 
-INPUT_VERSION = 2
 MAX_LISTED = 15  # values flagged for review named one by one; the count says the rest
 
 KEY_FIGURES: list[tuple[str, str]] = [

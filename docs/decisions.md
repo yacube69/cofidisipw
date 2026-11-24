@@ -2,12 +2,36 @@
 
 Log of project decisions. Newest first. Format: date, decision, reason.
 
+## 2026-11-24 — Re-review of the lead on CIPW-24 (PR #110): three small points
+
+- **Sign words after the number (1):** `numbercheck` reads up to 30 characters after a number, to the end of its clause: "Revenue was 13.7 % lower", "Tržby byly o 13,7 % nižší" pass for a fall; "nižší", "menší", "úbytek", "less", "smaller" are sign words.
+- **The loss window (2):** the words before a number count from the last comma, full stop, "but"/"ale" or "while"/"zatímco"; for the rule "an amount that is positive after the word loss", also from the last profit word ("a loss, this year a profit of 15.51 billion" passes). A negative figure stays lenient: a sign word in the 40 characters before it is enough.
+- **A kept AI report after a confirmation (3):** the code adds one line to its `data_quality_note` (English or Czech, once) saying that values were confirmed after the report was written and that what it says about values flagged for review may be out of date.
+
+## 2026-11-23 — Review of the lead on CIPW-24 (PR #110): nine points
+
+- **Stale data after a correction (1):** `stage_check_numbers` sets `number_check = None` whenever it skips, and a rule-based report clears `audit.model` and `audit.prompt_version`, so the app and the PDF never say "every number traced" under the rules' text.
+- **Confirming a value (2):** a confirmation changes no amount, so `correct` calls `recompute(..., keep_report=True)` and the AI report stays when `rate()` and `recommend()` give the same rating and recommendation level as the report has (the recommendation is made again, the number check runs again). Otherwise the rule-based report is shown. A changed amount always gives the rule-based report.
+- **Number check (3, 5, 8):** a number is compared with the numbers of its kind, not with all of them at four scales: amounts (a scale word or currency) with the amounts in that scale, percentages with the percentages, other numbers with the other numbers. Whole numbers 0 to 60 pass only without a %, a scale word or a currency. The sign counts: a figure that is negative in the input needs a minus or a word like loss, negative, fell before it; an amount that is positive after the word loss fails. The limit: a loss word near a positive figure is judged only for amounts. The years come from `company.period_end`; the worsening limit of the settings may be repeated.
+- **Warnings and a failing translation (4, 9):** the warnings of the English call are kept with the translation; when only the translation fails, the paid English report is shown with a warning.
+- **Cost cap per report (6):** `check_cost_cap(..., spent)` counts what the English call cost, so the translation cannot take the report over `llm.max_cost_usd`.
+- **Audit (7):** `audit.model` is the model that answered (`run.model`), and `audit.prompt_version` carries the translation prompt after a `+`.
+
+## 2026-11-19 — The pipeline runs the real AI report and its number check; no stub is left (CIPW-24, CIPW-17)
+
+- **`report`** asks the language model through `generate.generate_report` (English, translated into `report.language` with `translate_report`, the path whose Czech was reviewed). Tokens and cost go into `Result.llm_usage`, the model and the prompt into `audit`.
+- **Fallback to the rule-based assessment** when there is no model (offline, no key), when the model failed (warning in `Result.warnings`), and in `recompute` after a correction by a person. A failing model never fails the run, and nobody pays for a new AI report for every corrected number.
+- **`check_numbers`** is real: `src/report/numbercheck.py` looks every number of the report's text up in the numbers of the assessment input (tolerance by the decimals printed, scales full / thousand / million / billion, small whole numbers and the years around the period allowed). The result is `number_check` (`numbers_found`, `unverified`, `passed`) and a warning for each unverified number; it never changes the report.
+- **Mock helpers removed** from `src/pipeline.py`; `data/fixtures/mock_26161516_2025.json` stays for the tests of the report format. The `stub` status stays in the model for results saved earlier.
+- **Integration test** `tests/test_pipeline_report.py`: a digital and a scanned ground-truth file from the PDF to the checked AI report (fake model), the failure paths, `recompute`, `--skip-report`, and a batch with a broken file.
+- **Re-review of the lead (CIPW-16, three small points):** (1) the cost cap no longer shortens the answer: a call that could cost more than `llm.max_cost_usd` (estimated input plus `MAX_TOKENS` answer, at the prices set) is refused before it is sent, so there is no cut-off answer that is paid for and dropped, and a priced input above the cap is refused even when the output price is 0; (2) `INPUT_VERSION` moved to `src/report/models.py`, so `rating.py` imports it at the top, with no import inside `rate()`; (3) when the English reasoning is the rules' text, the translation shows `rate(data, config, language).reasoning`, the wording the app and the PDF use, not the model's translation of it.
+
 ## 2026-11-15 — Review of the lead on the rating and the LLM path (CIPW-16)
 
 - **R9 rates only what is rated.** A company without any bankruptcy score keeps "no rating" (R4) when the partial rating is off, however many red ratios it has; with the partial rating on, R7/R8 give the rating and R9 can raise it. Before, R9 also rated companies without a score, so switching the partial rating off did not switch it off. In the app (partial rating on) nothing changes.
 - **The rules' reasoning:** the scores are a sentence of their own ("Scores: IN05 0.55 (distress zone), …"); R2 and R3 no longer repeat the model names in parentheses. `rate()` refuses an assessment input of another version with a clear message (it used to fail on the old shape of `bankruptcy`). A Czech AI report gets the reasoning in Czech when its rating is replaced (`generate_report` passes the language to `rate()`).
 - **`fallback.rule_based_report` defaults to `report.rating` of the settings,** the configuration of the app, so every caller rates the same.
-- **Cost cap before the call:** `generate.answer_limit` limits the answer tokens so that the call stays within `llm.max_cost_usd` (the prices of `settings.llm`; prices at 0 = not counted, no limit) and refuses the call, sending nothing, when even a short answer would not fit. An answer that is still above the cap is kept with a warning instead of being dropped (it was paid for, and a rerun would pay again).
+- **Cost cap before the call:** `generate.check_cost_cap` refuses the call, sending nothing, when the estimated input plus the longest answer (`MAX_TOKENS`) could cost more than `llm.max_cost_usd` (the prices of `settings.llm`; prices at 0 = not counted). The answer is not shortened to fit: a cut-off answer is paid for and then dropped. An answer that is still above the cap is kept with a warning instead of being dropped (it was paid for, and a rerun would pay again).
 - **Script cache:** the key of `scripts/generate_reports.py` holds the address of `llm.url`, so the same model name on two servers is not mixed up (the Gemini flag keeps its keys).
 - The reasoning of the two app samples (`data/fixtures`) is written again with the new wording.
 

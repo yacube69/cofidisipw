@@ -43,12 +43,12 @@ They run in this order. A stage is a function `stage(result, ctx) -> StageStatus
 | `parse` | CIPW-32 | real | `statements` (amounts already normalized to CZK, see below) | `read` |
 | `company` | CIPW-44 | real | `company` (ARES by IČO, `docs/ares.md`) | `parse` |
 | `validate` | CIPW-10 | real | `validation` | `parse` |
-| `reread` | CIPW-11 | stub | nothing yet | `validate` |
+| `reread` | CIPW-11 | real | corrected cells of `statements` (a targeted re-read of cells that failed a check) | `validate` |
 | `ratios` | CIPW-12 | real | `ratios` | `validate` |
 | `bankruptcy` | CIPW-13 | real | `bankruptcy` | `ratios` |
 | `benchmarks` | CIPW-14 | real | `benchmarks` (traffic lights, MPO industry values) | `ratios` |
-| `report` | CIPW-16 | rules | `report`: the rule-based assessment (`src/report/fallback.py`, `source: "rules"`; its rating comes from `src/report/rating.py`) until the LLM report is built, and whenever no AI model is connected; `llm_usage` | `ratios`, `bankruptcy`, `benchmarks` |
-| `check_numbers` | CIPW-17 | stub | `number_check`; skipped for a rule-based report, whose numbers are the data's own | `report` |
+| `report` | CIPW-16, CIPW-24 | real | `report` and `llm_usage`: the AI report (`src/report/generate.py`: English, translated into `report.language`; the rating and the recommendation are the code's). The rule-based assessment (`src/report/fallback.py`, `source: "rules"`) stands in when there is no model (offline mode, no key), after a correction by a person (`recompute`) or when the model failed (a warning says why) | `ratios`, `bankruptcy`, `benchmarks` |
+| `check_numbers` | CIPW-17 | real | `number_check`: every number of the AI report looked up in the data the model was given (`src/report/numbercheck.py`); skipped for a rule-based report, whose numbers are the data's own | `report` |
 
 There is no separate `normalize` stage: the parser multiplies every amount by `Metadata.unit_multiplier` (tis. Kč → Kč), see `docs/schema.md`.
 
@@ -57,7 +57,7 @@ There is no separate `normalize` stage: the parser multiplies every amount by `M
 | Status | Meaning |
 | --- | --- |
 | `ok` | real module, finished |
-| `stub` | not implemented yet; the stage wrote mock data (below) |
+| `stub` | not implemented yet; the stage wrote mock data. No stage returns it any more (CIPW-24); the status stays for results saved earlier |
 | `skipped` | `--skip-report`, or a stage it needs failed (`note`: `needs locate`) |
 | `error` | the stage could not do its job; message in `note` and in `Result.errors` |
 
@@ -80,9 +80,9 @@ A stage that fails does not stop the run: stages that do not depend on it still 
 | `bankruptcy` | `BankruptcyReport` | `bankruptcy`: `models`, one entry per model of `MODELS` with score, zone, flag, variables and inputs for both years, and the probability for logit/probit models (`docs/ratios.md`, CIPW-13, CIPW-52) |
 | `benchmarks` | dict | `benchmarks`: traffic light per ratio (format set by CIPW-14) |
 | `report` | dict | `report`: summary, strengths, risks, red flags, rating, data quality note (format set by CIPW-16) |
-| `number_check` | dict | `check_numbers`: numbers found in the report and the ones not found in the data |
+| `number_check` | dict | `check_numbers`: `numbers_found`, `unverified` (numbers of the text that are in no field of the data, as printed) and `passed` |
 | `stages` | list of `StageRun` | every stage: `stage`, `status`, `seconds`, `note` |
-| `llm_usage` | `LLMUsage` | input / output tokens and cost in USD (0 until CIPW-16) |
+| `llm_usage` | `LLMUsage` | `report`: input / output tokens and cost in USD of the AI report, translation included (0 for a rule-based report) |
 | `errors` | list of str | `"<stage>: <message>"` per failed stage; an unexpected exception adds its traceback as the next entry |
 | `warnings` | list of str | problems that did not stop a stage, e.g. `read: no text on pages [3]` |
 
@@ -90,18 +90,22 @@ Properties (not in the JSON): `stubbed_stages` lists the stages that returned mo
 
 `write_result()` saves the model as JSON; `Result.model_validate_json()` reads it back.
 
-## Mock data of stub stages
+## The AI report in the run, and what happens when the model fails
 
-Until a track replaces its stub, the stage fills its field with the data of one real company from `data/fixtures/mock_26161516_2025.json` (Mondi Štětí a.s., 2025, derived from its ground truth with the formulas proposed in CIPW-12/13/14). The app and the report can be built against realistic content from day one.
+- **One model call per report** (two with a translation): `report.language` is `cs` by default, so the pipeline asks for the English report and translates it, the way the reviewed reports were made. Tokens and cost of both calls add up in `llm_usage`; `audit.model` is the model that answered (not the setting) and `audit.prompt_version` is the report prompt, with the translation prompt after a `+`; both are empty for a rule-based report. The cost cap `llm.max_cost_usd` limits the whole report: a call that could take the report over it, the translation included, is refused before it is sent (`docs/llm.md`).
+- **A failing model does not fail the run.** A network error, a quota or an answer that is not a valid report: the rule-based assessment is shown, `source` is `"rules"`, and `warnings` says `report: the AI report failed (...)`. When only the translation fails, the English report that was paid for is shown, with the warning `report: the translation into cs failed (...); the English report is shown`. The warnings of the English call are kept with a translation.
+- **A correction by a person** (`recompute`, `src/corrections.py`) never calls the model. A changed amount makes the report the rule-based one, with the note `numbers changed by a person`, so nobody pays for a new AI report for every number they fix; `number_check`, `audit.model` and `audit.prompt_version` are cleared with it, so nothing describes an AI report that is no longer shown. A value that is only confirmed (no amount changes) keeps the AI report when the rating and the level of the recommendation the code makes from the numbers are the same; the recommendation is made again, the number check runs again and one line is added to the data quality note (the values were confirmed after the report was written). If confirming changed a flag and with it the rating, the rule-based report is shown.
+- **The number check** warns (`check_numbers: not in the data: ...`) when the report has a number that is in no field of the data (an amount is compared with the amounts, in the scale its word says; a percentage with the percentages; the sign counts, a loss is not a profit); the PDF says so in its data quality section. It never changes the report.
+- **`--skip-report`** runs the deterministic part with no model call at all.
 
-- The same mock data comes back **whatever PDF is read**. Check `StageRun.status == "stub"` (or `result.stubbed_stages`) before showing a value as real; every dict payload also carries `"mock": true`, every mock ratio has the reason `mock data ...`.
-- Each run gets a fresh copy, so changing it in one result does not change the next one.
-- The dict formats of `bankruptcy`, `benchmarks`, `report` and `number_check` are a proposal; the owner of the task fixes the real format and updates the fixture with it.
+## Batch mode and errors
 
-## Replacing a stub
+`python -m src.pipeline folder/ --out outputs/` runs every PDF of the folder, one after the other. A file that cannot be opened is printed as `FAILED <file>: ...` and the batch goes on; a file with a failed stage is written with its errors; the exit code is 1 when any file failed. A run log (JSON lines) is written per run (`docs/settings.md`).
 
-1. Write the real function in the module of the task (e.g. `src/ratios/engine.py`) and call it from the stage in `src/pipeline.py`; return `"ok"`.
+## Adding a stage
+
+1. Write the function in the module of the task (e.g. `src/ratios/engine.py`) and call it from a stage in `src/pipeline.py`; return `"ok"`.
 2. Raise `StageFailed("...")` for an expected failure the user can act on; let real bugs raise.
 3. If the stage needs another stage's output, add it to `REQUIRES`.
 4. Put problems that do not stop the stage into `result.warnings`.
-5. Update `tests/test_pipeline.py` (`test_stubs_return_mock_data` lists the stub stages).
+5. Add the stage to `tests/test_pipeline.py` (`test_every_stage_runs_and_is_recorded`) and, when it changes the result, to the integration test (`tests/test_pipeline_report.py`).

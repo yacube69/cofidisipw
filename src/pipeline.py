@@ -1,11 +1,11 @@
 """End-to-end pipeline: PDF → Result (CIPW-40 skeleton, completed in CIPW-24).
 
-    locate → read → parse → validate → reread → ratios → bankruptcy → benchmarks → report → check_numbers
+    locate → read → parse → company → validate → reread → ratios → bankruptcy → benchmarks → report → check_numbers
 
-Every stage is a function `stage(result, ctx) -> StageStatus`. A stage that is not implemented yet returns
-"stub" and fills the `Result` with the mock data of one real company (data/fixtures/mock_26161516_2025.json,
-Mondi 2025, whatever PDF is read), so the app and the CLI work end to end from day one. Track owners replace a
-stub by pointing STAGES at the real module.
+Every stage is a function `stage(result, ctx) -> StageStatus`, and every stage is the real module: no stage writes
+mock data any more. `report` asks the language model (`src.llm`, through `src/report/generate.py`) and falls back to
+the rule-based assessment when there is no model (offline mode, no key) or the model failed; `check_numbers` then
+looks every number of the AI report up in the data the model was given.
 
 Settings (OCR, offline mode, paths) come from src/settings.py. Every run writes a JSON-lines log to
 settings.paths.logs and fills `Result.audit` with what produced the result (CIPW-45).
@@ -21,8 +21,6 @@ CLI:
 from __future__ import annotations
 
 import argparse
-import copy
-import json
 import re
 import sys
 import time
@@ -31,7 +29,6 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
-from functools import cache
 from pathlib import Path
 
 import pymupdf
@@ -48,14 +45,18 @@ from src.ratios.bankruptcy import compute_bankruptcy
 from src.ratios.benchmarks import SOURCE as BENCHMARK_SOURCE
 from src.ratios.benchmarks import industry_benchmarks, industry_group, light
 from src.ratios.engine import compute_ratios
+from src.report import generate
 from src.report.fallback import rule_based_report
+from src.report.inputs import assessment_input_from_result
+from src.report.numbercheck import check_numbers
+from src.report.rating import rate
+from src.report.recommendation import recommend
 from src.result import Audit, PipelineOptions, Result, StageRun, StageStatus
 from src.runlog import RunLog
 from src.settings import ROOT, Settings, get_settings
 from src.validation.review import validate_and_review
 from src.version import file_version, git_info, package_version, python_version, tesseract_version
 
-MOCK_NAME = "mock_26161516_2025.json"  # in settings.paths.fixtures
 FEW_LINES = 5  # fewer lines with a value than the smallest statement prints (a micro balance sheet has 9)
 LOW_OCR_CONF = 60  # mean word confidence of the OCR pages below which a scan is hard to read
 NOT_READ = {
@@ -64,21 +65,10 @@ NOT_READ = {
     "bank": "these look like bank statements (Vyhláška 501/2002 Sb.), which Fides does not read; values are "
     "missing or on other lines",
 }
-REPORT_PROMPT = "assessment_v8.md"  # in settings.paths.prompts (CIPW-16)
 
 
 class StageFailed(Exception):
     """An expected failure of a stage (no pages found, no text read): reported without a traceback."""
-
-
-@cache
-def _mock_data() -> dict:
-    return json.loads((get_settings().paths.fixtures / MOCK_NAME).read_text(encoding="utf-8"))
-
-
-def mock(key: str):
-    """A fresh copy of one section of the mock data, so a stage cannot change it for the next run."""
-    return copy.deepcopy(_mock_data()[key])
 
 
 @dataclass
@@ -89,12 +79,14 @@ class Context:
     settings: Settings = field(default_factory=get_settings)
     notes: dict[str, str] = field(default_factory=dict)  # stage -> note for a status without an exception
     extra: dict = field(default_factory=dict)
+    allow_llm: bool = True  # False when numbers were changed by a person (`recompute`): no silent model call
+    keep_report: bool = False  # `recompute` after a confirmation: the AI report stays when its code-made parts hold
 
 
 Stage = Callable[[Result, Context], StageStatus]
 
 
-# ------------------------------------------------------------------------------------- stages (stubs)
+# ------------------------------------------------------------------------------------------------- stages
 
 
 def stage_locate(result: Result, ctx: Context) -> StageStatus:
@@ -244,7 +236,6 @@ def stage_bankruptcy(result: Result, ctx: Context) -> StageStatus:
     return "ok"
 
 
-
 def stage_benchmarks(result: Result, ctx: Context) -> StageStatus:
     """CIPW-14: a traffic light for every ratio (temporary project limits) and the MPO values of the company's
     industry for reference (src/ratios/benchmarks.py)."""
@@ -268,30 +259,131 @@ def stage_benchmarks(result: Result, ctx: Context) -> StageStatus:
     return "ok"
 
 
+def _rules_report(result: Result, ctx: Context, note: str) -> StageStatus:
+    result.report = rule_based_report(result, ctx.settings.report.language, ctx.settings.report.rating)
+    if result.audit is not None:  # no model wrote this report: the audit must not name one
+        result.audit.model, result.audit.prompt_version = None, None
+    ctx.notes["report"] = note
+    return "ok"
+
+
+_CONFIRMED_NOTE = {
+    False: "Values were confirmed by a person after this report was written; what it says about values flagged for "
+    "review may be out of date.",
+    True: "Po sepsání této zprávy osoba potvrdila hodnoty; co zpráva uvádí o hodnotách označených ke kontrole, "
+    "již nemusí platit.",
+}
+
+
+def _kept_report(result: Result, ctx: Context) -> StageStatus | None:
+    """A value was confirmed, not changed: the AI report is still true. It stays when the parts the code makes from
+    the numbers (the rating, the level of the recommendation) are what they were; the recommendation is made again.
+    None when it cannot stay: the report is rule-based already, or confirming changed a flag and with it the rating."""
+    report = result.report
+    if report is None or report.get("source") == "rules":
+        return None
+    settings = ctx.settings
+    data = assessment_input_from_result(result)
+    decision = rate(data, settings.report.rating, "en")
+    recommendation = recommend(data, decision, settings.report.recommendation, report.get("language") or "en")
+    if (report.get("rating") or {}).get("value") != decision.value:
+        return None
+    if ((report.get("recommendation") or {}).get("level")) != recommendation.level:
+        return None
+    report["recommendation"] = recommendation.model_dump(mode="json")
+    # the flags of the values may have changed since the model wrote its note and its sentences about them
+    note, line = report.get("data_quality_note") or "", _CONFIRMED_NOTE[report.get("language") == "cs"]
+    if line not in note:
+        report["data_quality_note"] = f"{note} {line}".strip()
+    ctx.notes["report"] = "value confirmed, numbers unchanged: the AI report stays"
+    return "ok"
+
+
+def _use(result: Result, run: generate.ReportRun) -> None:
+    usage = result.llm_usage
+    usage.input_tokens += run.input_tokens
+    usage.output_tokens += run.output_tokens
+    usage.cost_usd = round(usage.cost_usd + run.cost_usd, 6)
+
+
 def stage_report(result: Result, ctx: Context) -> StageStatus:
-    """CIPW-16: the assessment. Without an AI model (offline mode, no API key), and until the LLM report is built,
-    a rule-based assessment from the same numbers (src/report/fallback.py), marked `source: "rules"`."""
+    """CIPW-16, CIPW-24: the assessment. The language model writes it from the numbers (English, translated into the
+    language of the settings, as the reviewed reports are); the rating and the recommendation are the code's.
+    Without a model (offline mode, no key), after a change of numbers by a person, or when the model failed, the
+    rule-based assessment (src/report/fallback.py, `source: "rules"`) stands in, and the result says why."""
     if ctx.options.skip_report:
         return "skipped"
-    result.report = rule_based_report(result, ctx.settings.report.language, ctx.settings.report.rating)
-    if ctx.settings.offline:
-        ctx.notes["report"] = "offline mode: no LLM call, rule-based assessment"
-    elif not ctx.settings.llm_enabled:
-        ctx.notes["report"] = "no AI model connected (no API key): rule-based assessment"
-    else:
-        ctx.notes["report"] = "rule-based assessment (the LLM report of CIPW-16 is not built yet)"
+    settings = ctx.settings
+    if settings.offline:
+        return _rules_report(result, ctx, "offline mode: no LLM call, rule-based assessment")
+    if not settings.llm_enabled:
+        return _rules_report(result, ctx, "no AI model connected (no API key): rule-based assessment")
+    if not ctx.allow_llm:
+        if ctx.keep_report and (kept := _kept_report(result, ctx)):
+            return kept
+        return _rules_report(result, ctx, "numbers changed by a person: rule-based assessment, not a new model call")
+
+    language, report_settings = settings.report.language, settings.report
+    data = assessment_input_from_result(result)
+    ask = generate.default_ask(settings)
+    common = {"settings": settings, "recommendation_config": report_settings.recommendation}
+    run = generate.generate_report(
+        data,
+        file=result.file,
+        language="en",
+        worsening_pct=report_settings.worsening_pct,
+        rating_config=report_settings.rating,
+        ask=ask,
+        **common,
+    )
+    _use(result, run)
+    models = [run.model]
+    if run.ok and language != "en":
+        english = run
+        translated = generate.translate_report(
+            english, data, language=language, ask=generate.default_ask(settings, spent=english.cost_usd), **common
+        )
+        _use(result, translated)
+        models.append(translated.model)
+        if translated.ok:
+            translated.warnings[:0] = english.warnings  # the warnings of the English call are not lost
+            run = translated
+        else:  # the paid English report is shown, with the reason why it is not in the language of the settings
+            english.warnings.append(
+                f"the translation into {language} failed ({translated.error}); the English report is shown"
+            )
+            english.warnings.extend(translated.warnings)
+    if not run.ok or run.report is None:
+        result.warnings.append(f"report: the AI report failed ({run.error}); rule-based assessment shown instead")
+        return _rules_report(result, ctx, f"the AI report failed: {run.error}")
+    result.report = {"mock": False, **run.report.model_dump(mode="json")}
+    result.warnings.extend(f"report: {w}" for w in run.warnings)
+    if result.audit is not None:  # the model that answered and the prompts that were used, not the setting
+        result.audit.model = " + ".join(dict.fromkeys(m for m in models if m))
+        result.audit.prompt_version = run.prompt_version  # "<report prompt>+<translation prompt>" with a translation
+    usage = result.llm_usage
+    answered = result.audit.model if result.audit else settings.llm.model
+    ctx.notes["report"] = f"{answered}, {usage.input_tokens}/{usage.output_tokens} tokens"
     return "ok"
 
 
 def stage_check_numbers(result: Result, ctx: Context) -> StageStatus:
-    """CIPW-17 (stub): number check of the AI report. A rule-based report takes its numbers from the data itself."""
+    """CIPW-17: every number of the AI report must be in the data the model was given (src/report/numbercheck.py).
+    A rule-based report takes its numbers from the data itself."""
+    result.number_check = None  # never the check of another report: after a correction the report may be a new one
     if ctx.options.skip_report or result.report is None:
         return "skipped"
     if result.report.get("source") == "rules":
         ctx.notes["check_numbers"] = "rule-based report: its numbers are the data's own"
         return "skipped"
-    result.number_check = mock("number_check")
-    return "stub"
+    result.number_check = check_numbers(
+        result.report, assessment_input_from_result(result), allowed=[ctx.settings.report.worsening_pct]
+    )
+    unverified = result.number_check["unverified"]
+    if unverified:
+        result.warnings.append(f"check_numbers: not in the data: {', '.join(unverified)}")
+    ctx.notes["check_numbers"] = f"{result.number_check['numbers_found']} numbers, {len(unverified)} not in the data"
+    return "ok"
 
 
 STAGES: list[tuple[str, Stage]] = [
@@ -375,16 +467,25 @@ def _run_stage(name: str, stage: Stage, result: Result, ctx: Context, unavailabl
 RECOMPUTED = ["validate", "ratios", "bankruptcy", "benchmarks", "report", "check_numbers"]
 
 
-def recompute(result: Result, settings: Settings | None = None) -> Result:
+def recompute(result: Result, settings: Settings | None = None, keep_report: bool = False) -> Result:
     """Run the stages after the reading again on the result's numbers, in place: checks, ratios, bankruptcy models,
     traffic lights and the assessment. Reading, OCR and the re-read are not run, so they never overwrite a value a
-    person set; the PDF is not needed. The notes of the checks are replaced by the new ones."""
+    person set; the PDF is not needed. The notes of the checks are replaced by the new ones. The model is never
+    called: the report is the rule-based one, unless `keep_report` (a value was confirmed, no amount changed) and
+    the AI report still holds (`_kept_report`). The number check and the audit always describe the report shown."""
     settings = settings or get_settings()
-    ctx = Context(pdf_path=Path(result.file), options=result.options, doc=None, settings=settings)  # type: ignore[arg-type]
+    ctx = Context(
+        pdf_path=Path(result.file),
+        options=result.options,
+        doc=None,  # type: ignore[arg-type]
+        settings=settings,
+        allow_llm=False,
+        keep_report=keep_report,
+    )
     before = {s.stage: s for s in result.stages}
     unavailable = {s.stage for s in result.stages if s.stage not in RECOMPUTED and s.status in ("error", "skipped")}
     unavailable -= {"company", "reread"}  # optional: the numbers do not need them
-    result.warnings = [w for w in result.warnings if not w.startswith("validate: ")]
+    result.warnings = [w for w in result.warnings if not w.startswith(("validate: ", "check_numbers: "))]
     result.errors = [e for e in result.errors if not any(e.startswith(f"{name}: ") for name in RECOMPUTED)]
     runs = {name: _run_stage(name, stage, result, ctx, unavailable) for name, stage in STAGES if name in RECOMPUTED}
     result.stages = [runs.get(s.stage, s) for s in result.stages] + [r for n, r in runs.items() if n not in before]
@@ -410,13 +511,6 @@ def run_pipeline(pdf_path: str | Path, options: PipelineOptions | None = None, u
             result.stages.append(run)
             log.event("stage", **run.model_dump())
 
-    report_by_llm = any(s.stage == "report" and s.status == "ok" for s in result.stages) and (
-        (result.report or {}).get("source") != "rules"
-    )
-    if report_by_llm:  # stubs, skipped and rule-based reports called no model
-        result.audit.model = settings.llm.model
-        prompt = settings.paths.prompts / REPORT_PROMPT
-        result.audit.prompt_version = file_version(prompt) if prompt.exists() else None
     result.audit.finished_at = datetime.now().astimezone()
     checks = result.validation.checks if result.validation else []
     log.event(

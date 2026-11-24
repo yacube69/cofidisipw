@@ -42,7 +42,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from src.report.models import RatingValue
+from src.report.models import INPUT_VERSION, RatingValue
 from src.report.tables import _local, _round, amount
 from src.report.texts import texts
 
@@ -143,8 +143,6 @@ def _lights(data: dict[str, Any]) -> tuple[int, int]:
 
 def rate(data: dict[str, Any], config: RatingConfig | None = None, language: str = "en") -> RatingDecision:
     """Rating for the current year from an assessment input, with its reasoning in `language` ('en' or 'cs')."""
-    from src.report.inputs import INPUT_VERSION  # here: inputs -> settings -> this module's RatingConfig
-
     if data.get("version") != INPUT_VERSION:
         raise ValueError(
             f"the assessment input has version {data.get('version')!r}, the rules read version {INPUT_VERSION}: "

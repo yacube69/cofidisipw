@@ -336,10 +336,8 @@ def test_a_model_removed_from_models_does_not_break_the_input():
 
 
 def test_the_prompt_the_pipeline_records_exists_and_has_its_placeholder():
-    from src.pipeline import REPORT_PROMPT
-
-    text = (Path(__file__).resolve().parents[1] / "prompts" / REPORT_PROMPT).read_text(encoding="utf-8")
-    assert REPORT_PROMPT == "assessment_v8.md" and text.count("{{LANGUAGE}}") == 2
+    text = generate.PROMPT_PATH.read_text(encoding="utf-8")
+    assert generate.PROMPT_PATH.name == "assessment_v8.md" and text.count("{{LANGUAGE}}") == 2
     for section in ("key_figures", "ratios", "bankruptcy", "benchmarks", "validation", "data_quality", "rating"):
         assert f"`{section}`" in text
 
@@ -416,18 +414,6 @@ class FakeChat:
                 "choices": [{"finish_reason": "stop", "message": message}]}  # fmt: skip
 
 
-@pytest.fixture
-def llm_settings():
-    from pydantic import SecretStr
-
-    from src.settings import get_settings
-
-    s = get_settings().model_copy(deep=True)
-    s.offline, s.llm.api_key = False, SecretStr("test-key")
-    s.llm.price_in_per_mtok, s.llm.price_out_per_mtok = 0.4, 2.0
-    return s
-
-
 def test_by_default_the_report_goes_through_src_llm_ask_json(monkeypatch, llm_settings):
     """No provider choice: `settings.llm` (Mistral's API or an own server) through `ask_json`, with its cost."""
     chat = FakeChat()
@@ -460,16 +446,20 @@ def test_an_own_server_needs_no_key(monkeypatch, llm_settings):
     assert generate.generate_report(_input(), file="x", settings=llm_settings).ok and len(chat.payloads) == 1
 
 
-def test_the_cost_cap_limits_the_answer_before_the_call(llm_settings):
+def test_the_cost_cap_refuses_a_call_that_could_exceed_it_and_never_shortens_the_answer(llm_settings):
+    text = ("s" * 1000, "u" * 1000)
     llm_settings.llm.price_in_per_mtok, llm_settings.llm.price_out_per_mtok = 1.0, 10.0
-    llm_settings.llm.max_cost_usd = 0.02  # 0.02 USD = 2000 answer tokens at 10 USD per million
-    allowed = generate.answer_limit("s" * 1000, "u" * 1000, llm_settings)
-    assert 1000 < allowed < 2000  # less than MAX_TOKENS, so the call cannot cost more than the cap
     llm_settings.llm.max_cost_usd = 5.0
-    assert generate.answer_limit("s" * 1000, "u" * 1000, llm_settings) == generate.MAX_TOKENS
-    llm_settings.llm.price_out_per_mtok = 0.0  # prices at 0: the cost is not counted, nothing limits
-    llm_settings.llm.max_cost_usd = 0.0001
-    assert generate.answer_limit("s" * 1000, "u" * 1000, llm_settings) == generate.MAX_TOKENS
+    generate.check_cost_cap(*text, llm_settings)  # a report of MAX_TOKENS fits: nothing happens
+    llm_settings.llm.max_cost_usd = 0.03  # room for 3000 answer tokens at 10 USD per million, a report needs 4000
+    with pytest.raises(LlmError, match="above llm.max_cost_usd .*nothing was sent"):
+        generate.check_cost_cap(*text, llm_settings)
+    llm_settings.llm.price_out_per_mtok = 0.0  # prices at 0 count nothing, but a priced input still counts
+    llm_settings.llm.price_in_per_mtok, llm_settings.llm.max_cost_usd = 1000.0, 0.001
+    with pytest.raises(LlmError, match="nothing was sent"):
+        generate.check_cost_cap("s" * 10_000, "u" * 10_000, llm_settings)  # input above the cap, output unpriced
+    llm_settings.llm.price_in_per_mtok = 0.0
+    generate.check_cost_cap("s" * 10_000, "u" * 10_000, llm_settings)  # no prices at all: not counted
 
 
 def test_a_call_that_cannot_fit_the_cost_cap_is_refused_before_it_is_sent(monkeypatch, llm_settings):
@@ -945,6 +935,22 @@ def test_a_translation_keeps_the_analysis_and_the_code_sets_rating_and_recommend
     assert run.warnings == []  # every number of the English text is in the Czech one
     assert "+" in run.prompt_version and english.prompt_version in run.prompt_version
     assert json.loads(ask.calls[0][1])["summary"] == english.report.summary  # the user message
+
+
+def test_a_translation_shows_the_rules_reasoning_in_czech_when_the_english_one_is_the_rules():
+    from src.report.rating import rate
+
+    english = _run(FakeAsk({**ANSWER, "rating": {"value": "medium", "reasoning": "The model argues for medium."}}))
+    assert english.report.rating.reasoning == english.rating.reasoning  # the rules' English text replaced it
+    run = generate.translate_report(english, _input(), language="cs", ask=FakeAsk(CZECH))
+    assert run.report.rating.reasoning == rate(_input(), None, "cs").reasoning  # not the model's translation of it
+    assert run.report.rating.reasoning.startswith("Všechny modely bankrotu se skóre jsou v zóně ohrožení")
+    assert run.rating.reasoning == run.report.rating.reasoning
+
+
+def test_a_translation_keeps_the_models_own_reasoning_when_the_rules_agree_with_it():
+    run = generate.translate_report(_english(), _input(), language="cs", ask=FakeAsk(CZECH))
+    assert run.report.rating.reasoning == "Pravidlo R2."  # the model's paragraph, translated
 
 
 def test_a_translation_with_a_changed_number_is_a_warning():

@@ -38,7 +38,7 @@ Where a value comes from, highest first:
 | `llm.url` | `https://api.mistral.ai/v1` | Mistral's API, or the `/v1` address of a Mistral model on an own server (which may need no key) |
 | `llm.timeout`, `llm.max_retries` | 120 s, 4 | per answer; retries when the service is busy (429, 503) |
 | `llm.price_in_per_mtok`, `llm.price_out_per_mtok` | 0, 0 | USD per million tokens for `Result.llm_usage.cost_usd`; 0 = not counted |
-| `llm.max_cost_usd` | 0.50 | upper limit for one AI report (CIPW-16) |
+| `llm.max_cost_usd` | 0.50 | upper limit for one AI report, its translation included (CIPW-16) |
 | `llm.api_key` | – | `MISTRAL_API_KEY` only; a key in `config/fides.yaml` is refused |
 | `report.*` | `cs`, 20 %, partial rating on | language (`cs`, `en`) of the PDF labels and the AI report, risk threshold, rating rules and the recommendation per rating of the AI report (CIPW-16, `docs/assessment.md`); `primary`, `accent`, `logo`: Cofidis' colours and logo of the PDF (CIPW-43, `docs/report.md`) |
 | `api.max_upload_mb`, `api.max_results` | 60, 20 | web app API; `max_results` results are also kept in memory, the rest is read from storage |
