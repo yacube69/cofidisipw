@@ -267,6 +267,14 @@ def _rules_report(result: Result, ctx: Context, note: str) -> StageStatus:
     return "ok"
 
 
+_CONFIRMED_NOTE = {
+    False: "Values were confirmed by a person after this report was written; what it says about values flagged for "
+    "review may be out of date.",
+    True: "Po sepsání této zprávy osoba potvrdila hodnoty; co zpráva uvádí o hodnotách označených ke kontrole, "
+    "již nemusí platit.",
+}
+
+
 def _kept_report(result: Result, ctx: Context) -> StageStatus | None:
     """A value was confirmed, not changed: the AI report is still true. It stays when the parts the code makes from
     the numbers (the rating, the level of the recommendation) are what they were; the recommendation is made again.
@@ -283,6 +291,10 @@ def _kept_report(result: Result, ctx: Context) -> StageStatus | None:
     if ((report.get("recommendation") or {}).get("level")) != recommendation.level:
         return None
     report["recommendation"] = recommendation.model_dump(mode="json")
+    # the flags of the values may have changed since the model wrote its note and its sentences about them
+    note, line = report.get("data_quality_note") or "", _CONFIRMED_NOTE[report.get("language") == "cs"]
+    if line not in note:
+        report["data_quality_note"] = f"{note} {line}".strip()
     ctx.notes["report"] = "value confirmed, numbers unchanged: the AI report stays"
     return "ok"
 

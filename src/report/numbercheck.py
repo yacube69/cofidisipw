@@ -38,14 +38,18 @@ _CURRENCY = re.compile(r"\s*(?:CZK|Kč|Kc|korun\w*)", re.I)
 _PERCENT = re.compile(r"\s*(?:%|per ?cent|procent\w*)", re.I)
 SMALL_WHOLE = range(0, 61)  # counts of ratios, days of a date, "3 of 4 checks": not data of the input
 
-# words before a number that say it is negative (or a fall); a negative figure printed without a minus needs one
+# words around a number that say it is negative (or a fall); a negative figure printed without a minus needs one
 _NEGATIVE = re.compile(
     r"loss|deficit|negative|fell|fall|declin|decreas|drop|down|lower|reduc|shr[ua]nk|worse|"
-    r"ztrát|záporn|pokles|propad|sníž|klesl|zhorš",
+    r"ztrát|záporn|pokles|propad|sníž|klesl|zhorš|nižš|menš|úbyt|\bless\b|smaller",
     re.I,
 )
 _LOSS = re.compile(r"\b(?:loss(?:es)?|deficit|ztrát\w*)\b", re.I)  # a loss in front of an amount that is a profit
 _CONTEXT = 40  # characters before a number that are read for the sign words
+_AFTER = 30  # characters after it: "13.7 % lower", "o 13,7 % nižší"
+# where the words that belong to a number stop: a clause or a sentence ends; for a loss also at a profit word
+_CLAUSE_END = re.compile(r"[,;]|[.!?](?:\s|$)|\b(?:but|ale|while|zatímco)\b", re.I)
+_PROFIT = re.compile(r"\b(?:profit|zisk\w*)\b", re.I)
 
 Known = dict[float, set[int]]  # value -> the signs it has in the input (0: unknown, the digits of a text)
 
@@ -156,23 +160,40 @@ def _matches(known: Known, value: float, decimals: int, scale: float = 1.0) -> s
     return signs or None
 
 
-def _sign_ok(signs: set[int], printed_negative: bool, before: str, amount: bool) -> bool:
+def _own_words(before: str, after: str) -> tuple[str, str]:
+    """The words that belong to the number: after the last clause end before it, up to the first clause end after
+    it. "Last year a loss, this year a profit of 15.51 billion": the loss is not the profit's."""
+    ends = list(_CLAUSE_END.finditer(before))
+    after_end = _CLAUSE_END.search(after[:_AFTER])
+    return before[ends[-1].end() :] if ends else before, after[: after_end.start()] if after_end else after[:_AFTER]
+
+
+def _since_profit(words: str) -> str:
+    """"A loss of 5 million turned into a profit of 15": what comes after the last profit word is the profit's."""
+    ends = list(_PROFIT.finditer(words))
+    return words[ends[-1].end() :] if ends else words
+
+
+def _sign_ok(signs: set[int], printed_negative: bool, before: str, after: str, amount: bool) -> bool:
     """The sign of a number that was found. What is checked, and what is not:
 
     * printed with a minus: the input must have a negative number there;
-    * a figure that is only negative in the input (a loss, negative equity, a fall): the words before it must say
-      so (loss, negative, fell, ...) or it must be printed with a minus: "a profit of 396.01 million" for a loss of
+    * a figure that is only negative in the input (a loss, negative equity, a fall): the words around it (the 40
+      characters before it, and a few after it in its clause: "13.7 % lower", "o 13,7 % nižší") must say so
+      (loss, negative, fell, ...) or it must be printed with a minus: "a profit of 396.01 million" for a loss of
       396 011 000 is wrong;
-    * an amount that is only positive in the input, after the word loss: wrong. Other uses of the sign words with a
+    * an amount that is only positive in the input, after the word loss in its own clause (a comma, a full stop or
+      a profit word ends it: "a loss, this year a profit of 15 billion"): wrong. Other uses of the sign words with a
       positive figure ("a decline in revenue to 5 million") are not judged: the limit of a check by words.
     """
     if 0 in signs:
         return True
     if printed_negative:
         return -1 in signs
-    if signs == {-1}:
-        return bool(_NEGATIVE.search(before))
-    return not (amount and signs == {1} and _LOSS.search(before))
+    own_before, own_after = _own_words(before, after)
+    if signs == {-1}:  # lenient: a word of the 40 characters before is enough, a false warning wastes time
+        return bool(_NEGATIVE.search(before) or _NEGATIVE.search(own_after))
+    return not (amount and signs == {1} and _LOSS.search(_since_profit(own_before)))
 
 
 def check_numbers(report: dict[str, Any], data: dict[str, Any], allowed: Iterable[float] = ()) -> dict[str, Any]:
@@ -216,14 +237,14 @@ def _verified(
     scale = next((s for pattern, s in _SCALE_WORDS if pattern.match(after)), None)
     if scale is not None:  # an amount in the scale the word says
         signs = _matches(amounts, value, decimals, scale)
-        return signs is not None and _sign_ok(signs, negative, before, amount=True)
+        return signs is not None and _sign_ok(signs, negative, before, after, amount=True)
     if _CURRENCY.match(after):  # an amount in full
         signs = _matches(amounts, value, decimals)
-        return signs is not None and _sign_ok(signs, negative, before, amount=True)
+        return signs is not None and _sign_ok(signs, negative, before, after, amount=True)
     if _PERCENT.match(after):  # a percentage: only the percentages of the input
         signs = _matches(percents, value, decimals)
-        return signs is not None and _sign_ok(signs, negative, before, amount=False)
+        return signs is not None and _sign_ok(signs, negative, before, after, amount=False)
     signs = _matches(plain, value, decimals)
     if signs is None and decimals == 0 and value >= 1000:  # an amount in full without its currency
         signs = _matches(amounts, value, decimals)
-    return signs is not None and _sign_ok(signs, negative, before, amount=False)
+    return signs is not None and _sign_ok(signs, negative, before, after, amount=False)

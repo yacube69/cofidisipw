@@ -227,6 +227,18 @@ def test_confirming_a_value_keeps_the_ai_report_the_person_paid_for(tiny_pdf, mo
     assert fixed.number_check is not None and "987.65" in fixed.number_check["unverified"]  # checked again
     assert {s.stage: s.note for s in fixed.stages}["report"].endswith("the AI report stays")
     assert len(ask.calls) == 1  # and no new call
+    # the flags changed since the model wrote its note: the report says so, once
+    assert fixed.report["data_quality_note"].endswith("may be out of date.")
+    again = correct(fixed, "equity", "current", fixed.statements.get("equity"), settings=llm_settings)
+    assert again.report["data_quality_note"].count("confirmed by a person") == 1
+
+
+def test_a_kept_czech_report_gets_its_note_in_czech(tiny_pdf, monkeypatch, llm_settings):
+    llm_settings.report.language = "cs"
+    _connect(monkeypatch, llm_settings, FakeAsk(_answer("Short.")))
+    result = run_pipeline(tiny_pdf)
+    fixed = correct(result, "total_assets", "current", result.statements.get("total_assets"), settings=llm_settings)
+    assert fixed.report["language"] == "cs" and fixed.report["data_quality_note"].endswith("již nemusí platit.")
 
 
 def test_a_confirmation_that_changes_the_rating_does_not_keep_a_report_that_says_another(

@@ -2,6 +2,12 @@
 
 Log of project decisions. Newest first. Format: date, decision, reason.
 
+## 2026-11-24 — Re-review of the lead on CIPW-24 (PR #110): three small points
+
+- **Sign words after the number (1):** `numbercheck` reads up to 30 characters after a number, to the end of its clause: "Revenue was 13.7 % lower", "Tržby byly o 13,7 % nižší" pass for a fall; "nižší", "menší", "úbytek", "less", "smaller" are sign words.
+- **The loss window (2):** the words before a number count from the last comma, full stop, "but"/"ale" or "while"/"zatímco"; for the rule "an amount that is positive after the word loss", also from the last profit word ("a loss, this year a profit of 15.51 billion" passes). A negative figure stays lenient: a sign word in the 40 characters before it is enough.
+- **A kept AI report after a confirmation (3):** the code adds one line to its `data_quality_note` (English or Czech, once) saying that values were confirmed after the report was written and that what it says about values flagged for review may be out of date.
+
 ## 2026-11-23 — Review of the lead on CIPW-24 (PR #110): nine points
 
 - **Stale data after a correction (1):** `stage_check_numbers` sets `number_check = None` whenever it skips, and a rule-based report clears `audit.model` and `audit.prompt_version`, so the app and the PDF never say "every number traced" under the rules' text.

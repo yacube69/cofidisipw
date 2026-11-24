@@ -104,6 +104,43 @@ def test_a_change_without_a_minus_needs_a_word_that_says_it_fell():
     assert _unverified("Revenue fell 595.0 %.") == []
 
 
+def _with_a_fall_of_13_7():
+    figure = {"current": 1.0, "prior": 2.0, "change_pct": -13.7}
+    return {**DATA, "key_figures": {**DATA["key_figures"], "revenue": figure}}
+
+
+def test_sign_words_after_the_number_count_too():
+    # a fall of 13.7 % in the data: Czech puts the word after the number
+    data = _with_a_fall_of_13_7()
+    for text in (
+        "Revenue fell by 13.7 %.",
+        "Revenue was 13.7 % lower.",
+        "Tržby byly o 13,7 % nižší.",
+        "Tržby byly o 13,7 % menší a náklady vzrostly.",
+        "Úbytek tržeb činil 13,7 %.",
+        "Revenue was 13.7 % less than last year.",
+    ):
+        assert check_numbers(_report(text), data)["unverified"] == [], text
+    for text in ("Revenue was 13.7 % higher.", "Tržby byly o 13,7 % vyšší.", "Revenue was 13.7 % of the total."):
+        assert len(check_numbers(_report(text), data)["unverified"]) == 1, text
+
+
+def test_the_words_after_the_number_stop_at_the_end_of_the_clause():
+    data = _with_a_fall_of_13_7()
+    assert len(check_numbers(_report("Revenue was 13.7 %, costs were lower."), data)["unverified"]) == 1
+    assert len(check_numbers(_report("Revenue was 13.7 %. Costs fell."), data)["unverified"]) == 1
+
+
+def test_a_loss_word_belongs_to_its_own_clause_and_ends_at_the_profit():
+    assert _unverified("Last year a loss, this year a profit of 80 million CZK.") == []  # the prior profit
+    assert _unverified("Last year a loss, this year a profit of 29.46 billion CZK.") == []  # a loss in another clause
+    assert _unverified("Loss of 29.46 billion CZK.") == ["29.46"]  # the figure is positive in the data
+    assert _unverified("Last year a loss of 396.01 million CZK turned into a profit of 80 million CZK.") == []
+    assert _unverified("Last year a loss; this year equity of 176.52 million CZK.") == []
+    assert _unverified("A loss turned into equity of 176.52 million CZK.") == ["176.52"]  # same clause: still wrong
+    assert _unverified("The loss, which is large, is 396.01 million CZK.") == []  # lenient for a negative figure
+
+
 def test_the_years_around_the_period_come_from_the_company_block():
     assert _unverified("In 2023, 2024 and 2025.") == []
     assert _unverified("In 2019.") == ["2019"]
