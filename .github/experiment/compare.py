@@ -2,8 +2,8 @@
 
     python compare.py <shard> <shards>
 
-Per file the counts of each (values, hard checks failed, models with a score), then every line of the statements that
-only one of them found, with what the other one read at the same place.
+Per scanned statement the counts of each (values, hard checks failed, models with a score), then where they differ in
+what the models need, and every line of the statements that only one of them found.
 """
 
 import json
@@ -16,7 +16,6 @@ ROOT = Path("/workspace") if Path("/workspace/src").exists() else Path.cwd()
 sys.path.insert(0, str(ROOT))
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
-import pymupdf  # noqa: E402
 import pytesseract  # noqa: E402
 
 from src.extraction.layout import group_lines, straighten  # noqa: E402
@@ -42,12 +41,16 @@ def items(result):
         yield from getattr(result.statements, part).items()
 
 
+def scores(result):
+    return [m.current for m in result.bankruptcy.models] if result.bankruptcy else []
+
+
 def counts(result) -> str:
     values = [v for _, item in items(result) for v in item.values()]
     hard = [c for c in result.validation.checks if c.severity == "error"] if result.validation else []
-    scores = [m.current.score for m in result.bankruptcy.models] if result.bankruptcy else []
+    scored = sum(s.score is not None for s in scores(result))
     return (f"v{len(values)} r{sum(bool(v.needs_review) for v in values)} c{len(hard)} "
-            f"f{sum(not c.passed for c in hard)} s{sum(x is not None for x in scores)}")  # fmt: skip
+            f"f{sum(not c.passed for c in hard)} s{scored}")  # fmt: skip
 
 
 def at(result, page: int, y: float) -> str:
@@ -56,18 +59,25 @@ def at(result, page: int, y: float) -> str:
     if pw is None:
         return "page not read"
     near = [line for line in group_lines(straighten(pw)) if abs(line.cy - y) < 7]
-    return " / ".join(" ".join(w.text for w in line.words)[:90] for line in near) or "nothing"
+    return " / ".join(" ".join(w.text for w in line.words)[:80] for line in near) or "nothing"
+
+
+def place(result, value) -> float:
+    """The height of a value on its straightened page."""
+    y = (value.bbox.y0 + value.bbox.y1) / 2
+    pw = next((w for w in result.page_words if w.page == value.page), None)
+    if pw is None:
+        return y
+    for word in straighten(pw):
+        if abs(word.x1 - value.bbox.x1) < 6 and abs((word.y0 + word.y1) / 2 - y) < 12:
+            return (word.y0 + word.y1) / 2
+    return y
 
 
 shard, shards = int(sys.argv[1]), int(sys.argv[2])
 truth = {json.loads(p.read_text(encoding="utf-8"))["file"] for p in settings.paths.ground_truth.glob("[0-9]*.json")}
-scans = []
-for pdf in sorted(settings.paths.raw.glob("*.pdf")):
-    with pymupdf.open(pdf) as doc:  # a file with a page that is one image
-        if any(len(page.get_images()) == 1 and len(page.get_text().strip()) < 3000 for page in doc):
-            scans.append(pdf)
 print("readers", {name: use(name) for name in READERS})
-for pdf in scans[shard::shards]:
+for pdf in sorted(settings.paths.raw.glob("*.pdf"))[shard::shards]:
     start, results = time.time(), {}
     for reader in READERS:
         use(reader)
@@ -75,29 +85,33 @@ for pdf in scans[shard::shards]:
             results[reader] = run_pipeline(pdf, PipelineOptions(skip_report=True))
         except Exception as exc:
             print(pdf.stem[:24], reader, "FAILED", type(exc).__name__, exc)
+            break
+        r = results[reader]
+        if r.statements is None or "ocr" not in r.statements.metadata.extraction_source.values():
+            break  # a text layer: Tesseract reads nothing
     if len(results) < 2 or any(r.statements is None for r in results.values()):
-        continue
-    if not any("ocr" in r.statements.metadata.extraction_source.values() for r in results.values()):
         continue
     mark = "T" if pdf.name in truth else "-"
     print(f"{pdf.stem[:24]} {mark} | " + " | ".join(f"{n} {counts(r)}" for n, r in results.items())
           + f" | {time.time() - start:.0f}s", flush=True)  # fmt: skip
-    pages = {n: r.pages for n, r in results.items()}
-    if pages["5.5.0"] != pages["5.5.4"]:
-        print("   PAGES", pages)
+    a, b = results["5.5.0"], results["5.5.4"]
+    if a.pages != b.pages:
+        print("   PAGES", a.pages, b.pages)
+    for x, y in zip(scores(a), scores(b), strict=False):
+        if (x.score is None) != (y.score is None):
+            print("   SCORE", x.score, "|", y.score, "|", (x.reason or y.reason or "")[:120])
     found = {n: dict(items(r)) for n, r in results.items()}
     shown = 0
     for mine, theirs in (("5.5.0", "5.5.4"), ("5.5.4", "5.5.0")):
         for key, item in found[mine].items():
-            if key in found[theirs] or shown >= 10:
+            other = found[theirs].get(key)
+            lost = [p for p in ("current", "prior") if item.amount(p) is not None
+                    and (other is None or other.amount(p) is None)]  # fmt: skip
+            lost = [p for p in lost if item.amount(p)]  # a printed zero more or less decides nothing
+            if not lost or shown >= 8:
                 continue
-            value = item.values()[0]
-            pw = next((w for w in results[mine].page_words if w.page == value.page), None)
-            y = (value.bbox.y0 + value.bbox.y1) / 2
-            if pw is not None:  # the height on the straightened page
-                word = next((w for w in straighten(pw) if abs(w.bbox.x1 - value.bbox.x1) < 6
-                             and abs((w.bbox.y0 + w.bbox.y1) / 2 - y) < 12), None)  # fmt: skip
-                y = (word.bbox.y0 + word.bbox.y1) / 2 if word else y
             shown += 1
-            print(f"   only {mine} {key} p{value.page} {at(results[mine], value.page, y)[:110]!r} "
-                  f"|| {at(results[theirs], value.page, y)[:140]!r}")  # fmt: skip
+            value = getattr(item, lost[0])
+            y = place(results[mine], value)
+            print(f"   only {mine} {key} {'/'.join(lost)} p{value.page} {at(results[mine], value.page, y)[:100]!r} "
+                  f"|| {at(results[theirs], value.page, y)[:130]!r}")  # fmt: skip

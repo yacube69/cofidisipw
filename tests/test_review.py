@@ -33,6 +33,30 @@ def test_a_lost_minus_is_restored_when_the_checks_pass_with_it():
     assert notes == ["profit_before_tax: sign restored: printed '+166', the accounting checks pass with -166,000"]
 
 
+def test_a_correction_takes_the_minus_of_the_others():
+    """Both signs of Korekce pass the net check, so a minus OCR lost shows only against the other corrections."""
+    fs = load("26915758_2024")
+    assert fs.balance_sheet["total_assets"].adjustment.value == -67_141_000
+    lost = fs.balance_sheet["total_assets"].adjustment
+    lost.value, lost.raw = 67_141_000, "67 141"
+    report, notes = validate_and_review(fs)
+    assert lost.value == -67_141_000 and report.passed
+    note = "sign restored: printed '67 141', the other corrections of the statement are negative"
+    assert notes == [f"total_assets: {note}"] and lost.note == note
+
+
+def test_a_correction_keeps_its_sign_when_the_statement_prints_them_positive_or_it_raises_the_value():
+    fs = load("28437098_2022")  # this software prints every correction positive
+    before = {k: i.amount("adjustment") for k, i in fs.balance_sheet.items()}
+    validate_and_review(fs)
+    assert {k: i.amount("adjustment") for k, i in fs.balance_sheet.items()} == before
+
+    fs = load("07880383_2025")  # one correction raises its line (a revaluation), the others are negative
+    raised = [k for k, i in fs.balance_sheet.items() if (i.amount("adjustment") or 0) > 0]
+    validate_and_review(fs)
+    assert len(raised) == 1 and fs.balance_sheet[raised[0]].amount("adjustment") > 0
+
+
 def test_a_sign_is_not_turned_when_it_does_not_close_the_gap():
     fs = load()
     fs.balance_sheet["equity"].current.value = 7_000_000_000  # a misread digit, not a sign

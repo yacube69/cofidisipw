@@ -7,6 +7,8 @@ import pymupdf
 import pytest
 
 from src.evaluation import compare
+from src.extraction.layout import Line
+from src.extraction.numbers import Column
 from src.extraction.parser import (
     ParsedLine,
     ParseLog,
@@ -18,6 +20,7 @@ from src.extraction.parser import (
     norm_code,
     parse_statements,
     row_offsets,
+    split_line,
 )
 from src.extraction.reading import read_page
 from src.extraction.types import PageWords, Word
@@ -213,6 +216,32 @@ def test_ocr_noise_around_the_label_does_not_lower_the_match():
     assert clean_label("Krátkodobé závazky (č124+4(127 až 133))") == "Krátkodobé závazky"
     assert clean_label("Krátkodobé závazky ((ř. 124 + 127) až 133)") == "Krátkodobé závazky"
     assert clean_label("Pohledávky (netto)") == "Pohledávky (netto)"  # a parenthesis that is part of the name
+
+
+def test_a_table_ruling_is_not_a_code():
+    """OCR reads the rulings of a table as "|": before a code it says nothing, and alone it is no "I." (CIPW-64)."""
+    columns = [Column("current", 400, 450, 5), Column("prior", 500, 550, 5)]
+
+    def split(kind, *texts):
+        words = [Word(text=t, x0=10 + 30 * i, y0=0, x1=35 + 30 * i, y1=10, conf=90) for i, t in enumerate(texts)]
+        return split_line(Line(words), columns, 1, kind)
+
+    assert split("assets", "|", "Zásoby").code == ""
+    assert split("assets", "|", "|", "B.", "Stálá").code == "B."
+    assert split("income_statement", "|", "Tržby").code == ""  # "I." or a ruling: no evidence either way
+    assert split("income_statement", "|", "1.", "Tržby").code == "|1."  # kept: "I. 1."
+    assert split("income_statement", "I.", "Tržby").code == "I."
+
+
+def test_a_readable_label_is_not_overruled_by_its_row_and_code():
+    """46507272_2025 in the image: row 004 (a form numbered three rows further) and a ruling read as "I." made AKTIVA
+    CELKEM the intangible assets (row 004 of the decree)."""
+    assets = load_dictionary().for_statement("balance_sheet", "assets")
+    for label in ("|PKTIVA CELKEM (.2+3+37+78)", "[PHKTIVA CELKEM (ř.2+3+37+78)"):
+        matches = identify(_line(label, "|.", "004"), assets)
+        assert matches[0].key == "total_assets", matches[:2]
+    best = identify(_line("Bí — Plouhodobý hmotný majetek (ř.15+18+19+20+24. g44"), assets)[0]
+    assert best.key == "tangible_assets" and best.score >= 90  # B.II. read as "Bí"
 
 
 def test_only_a_real_continuation_joins_the_label_above():

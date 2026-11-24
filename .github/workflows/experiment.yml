@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
     steps:
       - uses: actions/checkout@v7
 
@@ -34,6 +34,20 @@ jobs:
         shell: bash
         run: |
           docker run --rm -v "$PWD/data:/workspace/data:ro" -v "$PWD/.github/experiment:/x:ro" -e FIDES_ARES__ENABLED=false \
-            fides:both python /x/compare.py ${{ matrix.shard }} 8 > /tmp/s.txt 2> /tmp/err.txt || tail -5 /tmp/err.txt >> /tmp/s.txt
+            fides:both python /x/compare.py ${{ matrix.shard }} 10 > /tmp/s.txt 2> /tmp/err.txt || tail -5 /tmp/err.txt >> /tmp/s.txt
           split -C 3800 -d /tmp/s.txt /tmp/part.
           for p in /tmp/part.*; do echo "::notice title=compare ${{ matrix.shard }} ${p##*.}::$(sed -z -e 's/%/%25/g' -e 's/\n/%0A/g' "$p")"; done
+
+  accuracy:
+    name: compare accuracy 5.5.0
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - name: Ground truth with Debian's Tesseract and the parser of this branch
+        shell: bash
+        run: |
+          git fetch -q --depth 1 origin main && git show FETCH_HEAD:Dockerfile > Dockerfile
+          docker build -q -t fides:ci .
+          docker run --rm -v "$PWD/data:/workspace/data:ro" fides:ci python scripts/evaluate_extraction.py > /tmp/eval.txt 2> /tmp/err.txt || tail -5 /tmp/err.txt >> /tmp/eval.txt
+          echo "::notice title=accuracy 5.5.0::$(sed -z -e 's/%/%25/g' -e 's/\n/%0A/g' /tmp/eval.txt)"
