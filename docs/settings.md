@@ -41,6 +41,7 @@ Where a value comes from, highest first:
 | `llm.max_cost_usd` | 0.50 | upper limit for one AI report, its translation included (CIPW-16) |
 | `llm.api_key` | – | `MISTRAL_API_KEY` only; a key in `config/fides.yaml` is refused |
 | `report.*` | `cs`, 20 %, partial rating on | language (`cs`, `en`) of the PDF labels and the AI report, risk threshold, rating rules and the recommendation per rating of the AI report (CIPW-16, `docs/assessment.md`); `primary`, `accent`, `logo`: Cofidis' colours and logo of the PDF (CIPW-43, `docs/report.md`) |
+| `input.max_pages`, `input.max_mb` | 400, 100 | the longest PDF the page locator searches (longer: enter the pages) and the largest file the command line reads |
 | `api.max_upload_mb`, `api.max_results` | 60, 20 | web app API; `max_results` results are also kept in memory, the rest is read from storage |
 | `auth.mode` | none | sign-in: `none` (one computer) or `local` (accounts kept by Fides), `docs/users.md` |
 | `auth.idle_minutes`, `auth.max_hours` | 120, 12 | a session ends after this long without a request, and after this long in any case |

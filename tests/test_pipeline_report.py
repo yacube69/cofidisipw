@@ -270,4 +270,6 @@ def test_batch_mode_goes_on_after_a_file_that_cannot_be_read(tiny_pdf, tmp_path,
     out = tmp_path / "out"
     assert main([str(folder), "--out", str(out), "--skip-report"]) == 1  # one file failed: exit code 1
     assert (out / "12345679_2025_statement.result.json").exists()  # the good file was still done
-    assert "0000_broken.pdf" in capsys.readouterr().err
+    captured = capsys.readouterr()
+    assert "0000_broken.pdf" in captured.out and "(FAILED)" in captured.out  # which file, and that it failed
+    assert "This is not a PDF file" in captured.err  # and why

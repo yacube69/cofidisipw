@@ -115,6 +115,23 @@ def detect_unit(text: str) -> int | None:
     return None
 
 
+_CURRENCIES = "eur|usd|gbp|pln|chf|huf|ron|sek|dkk|nok|cad|jpy|cny"
+_FOREIGN = re.compile(
+    rf"(?:\b(?:v|in|ve|amounts in|castky v)\s*(?:cel\w*\s*)?"
+    rf"(?:tis\w*\.?\s*|mil\w*\.?\s*|thousand\s*|million\s*)?({_CURRENCIES})\b"
+    rf"|\b(?:tis\w*\.?|mil\w*\.?)\s*({_CURRENCIES})\b|\(\s*({_CURRENCIES})\s*\)|(€))"
+)
+
+
+def detect_currency(text: str) -> str | None:
+    """The code of a foreign currency the statements are printed in ("v tis. EUR", "in USD thousand", "(EUR)", "€"),
+    None for Czech crowns or when no currency is named. Fides reads amounts as crowns (CIPW edge cases)."""
+    m = _FOREIGN.search(_plain(text))
+    if not m:
+        return None
+    return "EUR" if m.group(4) else next(g for g in m.groups() if g).upper()
+
+
 def _date(y: str | int, m: str | int, d: str | int) -> date | None:
     try:
         return date(int(y), int(m), int(d))

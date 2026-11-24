@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { About } from "./components/About";
 import { Extraction } from "./components/Extraction";
 import { NewAnalysis } from "./components/NewAnalysis";
+import { RetryWithPages } from "./components/RetryWithPages";
 import { Overview } from "./components/Overview";
 import { Ratios } from "./components/Ratios";
 import { SignIn } from "./components/SignIn";
@@ -26,6 +27,7 @@ const STEPS: { id: StepId; label: string }[] = [
 const OPEN_NOTES = 2; // a short list of notes is shown open, a long one folded
 // notes on what was read (pages, a format Fides does not read, unit, date) stay in view; the rest can be folded
 const READ_NOTE = /^(locate|read|parse):/;
+const NO_STATEMENTS = /^locate: no balance sheet or income statement found/; // the person can enter the pages
 
 function stepFromHash(): StepId {
   const id = window.location.hash.slice(1);
@@ -46,6 +48,7 @@ export default function App() {
   const [elapsed, setElapsed] = useState(0);
   const [error, setError] = useState("");
   const abort = useRef<AbortController | null>(null);
+  const [lastRun, setLastRun] = useState<{ file: File; scope: "individual" | "consolidated" } | null>(null);
 
   const show = useCallback((r: ResultView) => {
     setResult(r);
@@ -140,6 +143,7 @@ export default function App() {
 
   const analyse = (file: File, scope: "individual" | "consolidated", pages: StatementPages) => {
     if (busy) return;
+    setLastRun({ file, scope });
     abort.current = new AbortController();
     setBusy({ file: file.name, started: Date.now() });
     setElapsed(0);
@@ -262,6 +266,9 @@ export default function App() {
             </header>
             {result.errors.length > 0 && (
               <div className="banner error" role="alert" style={{ marginBottom: 16 }}>{result.errors[0].split("\n")[0]}</div>
+            )}
+            {canAnalyse && lastRun && lastRun.file.name === result.file && NO_STATEMENTS.test(result.errors[0] ?? "") && (
+              <RetryWithPages disabled={busy !== null} onRetry={(pages) => analyse(lastRun.file, lastRun.scope, pages)} />
             )}
             {readNotes.length > 0 && (
               <div className="notes" role="note">

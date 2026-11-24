@@ -98,6 +98,21 @@ Properties (not in the JSON): `stubbed_stages` lists the stages that returned mo
 - **The number check** warns (`check_numbers: not in the data: ...`) when the report has a number that is in no field of the data (an amount is compared with the amounts, in the scale its word says; a percentage with the percentages; the sign counts, a loss is not a profit); the PDF says so in its data quality section. It never changes the report.
 - **`--skip-report`** runs the deterministic part with no model call at all.
 
+## Files that cannot be read (edge cases)
+
+A standalone tool is given files nobody has seen. Each case below ends in a message that says what happened and what to do, never in a traceback and never in a wrong result shown as a right one. Files to try: `python -m tests.edge_cases <folder>` (`tests/fixtures/edge_cases/README.md`).
+
+| Case | What Fides does |
+|---|---|
+| Not a PDF (text, Word, Excel, image), empty, damaged or cut off, password-protected, no pages | `src/inputcheck.py` refuses the file before any work. The result is failed: stage `locate` is `error` with the message, the other stages are `skipped`. The web app answers 415 (not a PDF) or 422 with the same message; the command line prints it and goes on with the next file |
+| Very long PDF (`input.max_pages`, 400) or large file (`input.max_mb`, 100) | Refused with the advice to enter the statement pages (then the page limit does not apply) or to send only those pages |
+| No statements found | `locate` is `error`: "no balance sheet or income statement found ... enter the page numbers of the statements by hand" (the web app has fields for the pages) |
+| IFRS, bank statements, consolidated statements | Read as far as possible, with the warning `parse: the statements look like IFRS ...` or `bank`; consolidated and individual sets are never mixed (`scope`) |
+| Statements in a foreign currency ("v tis. EUR", "(USD)", "€") | Warning `parse: the statements seem to be in EUR, not Czech crowns`: amounts are shown as CZK but are in that currency, ratios are not affected |
+| Only one statement (a balance sheet without income statement) | The run goes on with a warning; every ratio that needs the missing statement has `flag: missing` and the reason ("revenue not found") |
+| Tesseract missing, or without the Czech data | Stage `read` (or `locate` for scans) is `error` with `Tesseract (the OCR program) was not found ...` or `Tesseract has no data for the language 'ces' ...`; digital PDFs need no OCR and are not affected |
+| LLM unavailable, offline, no key, over budget | The rule-based report is shown (`source: "rules"`) with the warning `report: ...`; see the section on the AI report above |
+
 ## Batch mode and errors
 
 `python -m src.pipeline folder/ --out outputs/` runs every PDF of the folder, one after the other. A file that cannot be opened is printed as `FAILED <file>: ...` and the batch goes on; a file with a failed stage is written with its errors; the exit code is 1 when any file failed. A run log (JSON lines) is written per run (`docs/settings.md`).

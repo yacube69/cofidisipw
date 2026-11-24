@@ -49,6 +49,7 @@ from pydantic import BaseModel, Field
 
 from src.auth import ANONYMOUS, COOKIE, Role, Sessions, Throttle, User, Users, ensure_admin
 from src.corrections import NoSuchValue, correct
+from src.inputcheck import InputRejected, NotAPdf, open_pdf
 from src.integrations.ares import lookup
 from src.line_items import load_dictionary
 from src.pipeline import run_pipeline
@@ -288,14 +289,18 @@ def analyse(
     pdf = file.file.read(MAX_UPLOAD + 1)
     if len(pdf) > MAX_UPLOAD:
         raise HTTPException(413, f"The file is larger than {MAX_UPLOAD // 2**20} MB")
-    if not pdf.startswith(b"%PDF"):
-        raise HTTPException(415, "That is not a PDF file")
     name = Path(file.filename or "statement.pdf").name
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / name
         path.write_bytes(pdf)
+        override = pages if any(pages.values()) else None
+        try:  # a clear message (what happened, what to do) before any work is done
+            open_pdf(path, SETTINGS, pages_given=bool(override)).close()
+        except NotAPdf as exc:
+            raise HTTPException(415, str(exc)) from exc
+        except InputRejected as exc:
+            raise HTTPException(422, str(exc)) from exc
         try:
-            override = pages if any(pages.values()) else None
             options = PipelineOptions(scope=scope, skip_report=skip_report, pages=override)
             result = run_pipeline(path, options, user=user.name)
         except Exception as exc:  # a PDF pymupdf cannot open

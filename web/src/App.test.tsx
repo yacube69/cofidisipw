@@ -119,6 +119,54 @@ describe("App", () => {
     expect([form.get("balance_sheet_pages"), form.get("income_statement_pages")]).toEqual(["75-76", "77"]);
   });
 
+  it("offers to enter the pages by hand when the statements were not found, and tries again with them", async () => {
+    const failed = {
+      ...sampleView(),
+      id: "nothing-found",
+      file: "annual-report.pdf",
+      errors: ["locate: no balance sheet or income statement found. The PDF may not hold financial statements"],
+    };
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      const body = url === "/api/samples" ? [] : url === "/api/dictionary" ? dictionary : failed;
+      return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+    }));
+    render(<App />);
+    await screen.findByRole("heading", { level: 1 });
+    const pdf = new File(["%PDF-1.7"], "annual-report.pdf", { type: "application/pdf" });
+    fireEvent.change(document.querySelector('input[type="file"]') as HTMLInputElement, { target: { files: [pdf] } });
+    fireEvent.click(screen.getByRole("button", { name: "Analyse" }));
+
+    const panel = await screen.findByRole("group", { name: "Enter the statement pages" });
+    expect(screen.getByText(/no balance sheet or income statement found/)).toBeTruthy();
+    const retry = within(panel).getByRole("button", { name: "Try again with these pages" });
+    fireEvent.click(retry); // nothing entered yet: nothing is sent
+    expect(vi.mocked(fetch).mock.calls.filter(([url]) => url === "/api/analyse")).toHaveLength(1);
+
+    const [balanceSheet, incomeStatement] = within(panel).getAllByRole("textbox");
+    fireEvent.change(balanceSheet, { target: { value: "12-13" } });
+    fireEvent.change(incomeStatement, { target: { value: "14" } });
+    fireEvent.click(retry);
+    await waitFor(() => expect(vi.mocked(fetch).mock.calls.filter(([url]) => url === "/api/analyse")).toHaveLength(2));
+    const [, init] = vi.mocked(fetch).mock.calls.filter(([url]) => url === "/api/analyse")[1];
+    const form = (init as RequestInit).body as FormData;
+    expect([form.get("balance_sheet_pages"), form.get("income_statement_pages")]).toEqual(["12-13", "14"]);
+    expect((form.get("file") as File).name).toBe("annual-report.pdf"); // the same file
+  });
+
+  it("does not offer the pages for another error", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      const body = url === "/api/samples" ? [] : url === "/api/dictionary" ? dictionary : { ...sampleView(), file: "a.pdf", errors: ["read: no text on pages [3]"] };
+      return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+    }));
+    render(<App />);
+    await screen.findByRole("heading", { level: 1 });
+    const pdf = new File(["%PDF-1.7"], "a.pdf", { type: "application/pdf" });
+    fireEvent.change(document.querySelector('input[type="file"]') as HTMLInputElement, { target: { files: [pdf] } });
+    fireEvent.click(screen.getByRole("button", { name: "Analyse" }));
+    expect(await screen.findByText(/no text on pages/)).toBeTruthy();
+    expect(screen.queryByRole("group", { name: "Enter the statement pages" })).toBeNull();
+  });
+
   it("signs in with a local account, lists the stored results, and a viewer can only read (CIPW-62)", async () => {
     let user: { name: string; role: string } | null = null;
     const calls: string[] = [];

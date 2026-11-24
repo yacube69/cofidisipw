@@ -2,6 +2,15 @@
 
 Log of project decisions. Newest first. Format: date, decision, reason.
 
+## 2026-11-24 — Edge cases: files Fides has never seen
+
+- **One door for the file (`src/inputcheck.py`):** `open_pdf` refuses a missing, empty, too large, non-PDF (by its first bytes, not its name), damaged, password-protected, page-less or too long PDF with a message that says what happened and what to do. `run_pipeline` turns it into a failed result (stage `locate` in error, the rest skipped), so the command line, the batch and the saved results behave as for any other failure; the web app answers 415 or 422 with the same text before doing any work.
+- **The page limit** (`input.max_pages`, 400; the largest file of the dataset has 391) protects the page locator, which reads every page: when the person enters the statement pages, nothing is searched and the limit does not apply.
+- **Foreign currency is a warning, not an error:** ratios do not depend on the currency, amounts do. The warning says that amounts shown as CZK are in EUR (or another currency) and must not be compared with Czech companies.
+- **Tesseract:** a missing program or missing Czech data is named in the stage's note, with the setting to change. Other Tesseract errors are not hidden under this message.
+- **Edge-case files** are in `tests/fixtures/edge_cases/` (ten files, 900 KB), made by `tests/edge_cases.py` from synthetic statements, so no company data is in the repository; a test checks that the folder and the builder agree.
+- **Manual page selection in the app:** when the locator finds nothing, the error banner is followed by a panel with the two page fields and a button that analyses the same file again with them (`RetryWithPages`).
+
 ## 2026-11-24 — Re-review of the lead on CIPW-24 (PR #110): three small points
 
 - **Sign words after the number (1):** `numbercheck` reads up to 30 characters after a number, to the end of its clause: "Revenue was 13.7 % lower", "Tržby byly o 13,7 % nižší" pass for a fall; "nižší", "menší", "úbytek", "less", "smaller" are sign words.
