@@ -34,8 +34,11 @@ NOT_LOCKED = {"pip", "setuptools", "wheel"}  # the installer itself
 
 
 def packages() -> dict[str, str]:
-    """Normalized name -> version of every installed Python package."""
-    return {re.sub(r"[-_.]+", "-", d.metadata["Name"]).lower(): d.version for d in distributions()}
+    """Normalized name -> version of every installed Python package; of two copies the one that is imported."""
+    out: dict[str, str] = {}
+    for d in distributions():  # in the order of sys.path, as the import looks for them
+        out.setdefault(re.sub(r"[-_.]+", "-", d.metadata["Name"]).lower(), d.version)
+    return out
 
 
 def _debian() -> dict[str, str]:

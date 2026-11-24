@@ -118,21 +118,6 @@ jobs:
           echo "::notice title=Extraction accuracy in the image::$(sed -z -e 's/%/%25/g' -e 's/\n/%0A/g' /tmp/evaluation/evaluation.txt)"
           exit $status
 
-      - name: Experiment - which library changes the accuracy (temporary, CIPW-64)
-        shell: bash
-        run: |
-          try() {
-            docker run --rm -v "$PWD/data:/workspace/data:ro" fides:ci bash -c "
-              pip install -q --no-cache-dir --no-deps --target /tmp/libs $2 2>&1 | tail -1
-              export PYTHONPATH=/tmp/libs
-              python -c 'import cv2, pymupdf, PIL; print(\"opencv\", cv2.__version__, \"pymupdf\", pymupdf.VersionBind, \"pillow\", PIL.__version__)'
-              python scripts/evaluate_extraction.py" > /tmp/evaluation/experiment.txt 2>&1 || true
-            echo "::notice title=Experiment $1::$(sed -z -e 's/%/%25/g' -e 's/\n/%0A/g' /tmp/evaluation/experiment.txt)"
-          }
-          try "opencv 5.0.0.93" "opencv-python-headless==5.0.0.93"
-          try "pymupdf 2.0" "pymupdf==2.0 pymupdf-layout==2.0 pymupdf4llm==2.0"
-          try "opencv 5.0.0.93 and pymupdf 2.0 and pillow 12.3.0" "opencv-python-headless==5.0.0.93 pymupdf==2.0 pymupdf-layout==2.0 pymupdf4llm==2.0 pillow==12.3.0"
-
       - name: Keep the versions and the accuracy
         if: always()
         uses: actions/upload-artifact@v7

@@ -10,6 +10,9 @@ What changed for the people who use Fides, one section per version. The version 
 
 ### Delivery
 
+- **The versions in the image are fixed** (base images, Tesseract, every Python package in `requirements.lock`), so a build reads the same as the one before. They change only on purpose (`docs/ocr.md`, Versions).
+- **The accuracy is measured in the image** on every push; below 95 % or above 4 silent errors nothing is published. `docker compose run --rm fides python scripts/evaluate_extraction.py` measures it on your computer.
+- **A Windows path in `TESSERACT_CMD`** in `.env` no longer breaks OCR in the container.
 - **The app in Docker runs without root rights,** as the user `fides` (uid 10001), who may write only `outputs/`. On Linux a mounted `./outputs` must belong to that user, or set `FIDES_UID` / `FIDES_GID` in `.env` (`docs/run.md`). A folder Fides cannot write gives a clear message at start.
 - **`docker-compose.yml` runs a release** (`0.3.1`), not the latest build; `docker compose up --build` builds the code you have.
 - **Offline image:** every GitHub release has the image as a file (`fides-<version>.tar.gz`, `docker load -i …`) and its `docker-compose.yml`, so Fides runs on a computer without internet.

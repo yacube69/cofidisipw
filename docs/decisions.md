@@ -2,6 +2,15 @@
 
 Log of project decisions. Newest first. Format: date, decision, reason.
 
+## 2026-11-24 — The versions in the Docker image are fixed and the accuracy is measured in it (CIPW-64)
+
+- **Fixed versions:** the base images by digest, Tesseract and Leptonica by the version of their Debian packages, the Python packages in `requirements.lock`. Before, every build took the newest ones, so the image could change without a change of ours and read scans differently from the computers where we measured.
+- **The accuracy we quote comes from the image:** CI measures the ground truth in it on every push and publishes nothing below 95 % or above 4 silent errors. Today: 95.1 % of 1 379 values, 4 silent errors (a developer's computer: 96.1 %, 3).
+- **Why the image reads differently is narrowed down, not proven:** the developer's versions of OpenCV, PyMuPDF and Pillow in the image gave the same counts for every file, so these libraries are not the reason. The Tesseract build is the likely one; it was not measured on its own. The image keeps the versions it had when it was measured.
+- **The cache of read pages** of the evaluation belongs to the versions that read them; before, a page read by an older Tesseract was used again and figures could mix.
+- **The price:** security updates do not come by themselves; they are taken over on purpose and measured (`docs/ocr.md`, Versions). Dependabot stays off (a7daf70).
+- **A Tesseract path of another computer is ignored** when there is a Tesseract on `PATH`: `docker compose` passes `.env` with a Windows `TESSERACT_CMD` to the container.
+
 ## 2026-11-24 — Re-review of the lead on CIPW-24 (PR #110): three small points
 
 - **Sign words after the number (1):** `numbercheck` reads up to 30 characters after a number, to the end of its clause: "Revenue was 13.7 % lower", "Tržby byly o 13,7 % nižší" pass for a fall; "nižší", "menší", "úbytek", "less", "smaller" are sign words.

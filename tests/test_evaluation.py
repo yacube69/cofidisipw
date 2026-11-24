@@ -52,6 +52,15 @@ def test_the_versions_name_what_reads_a_page():
     assert evaluation.reader_versions().startswith("tesseract ")
 
 
+def test_of_two_copies_the_imported_one_is_named(tmp_path, monkeypatch):
+    """A library put before the installed one (PYTHONPATH) is the one that reads the page."""
+    folder = tmp_path / "PyMuPDF-99.0.dist-info"
+    folder.mkdir()
+    (folder / "METADATA").write_text("Metadata-Version: 2.1\nName: PyMuPDF\nVersion: 99.0\n", encoding="utf-8")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    assert versions.packages()["pymupdf"] == "99.0"
+
+
 def test_the_evaluation_writes_its_numbers_and_fails_below_the_threshold(tmp_path, monkeypatch, capsys):
     _needs_pdf(DIGITAL)
     monkeypatch.setattr(evaluation, "CACHE", tmp_path / "cache")

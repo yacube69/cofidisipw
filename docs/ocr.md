@@ -52,7 +52,7 @@ Plain rows are read almost perfectly. The remaining misses are bold digits on sh
 
 `python scripts/ocr_grid.py --scans` reads the statement pages of every scanned, complete ground truth file with one setting, parses them, runs the checks and the re-read of doubted cells (as the pipeline does) and scores the values against the ground truth. Each setting changes one thing from the default, so its effect is clear. The settings were first compared on the four hardest scans (Mondi with shaded totals, `26915758` with a stamp over the liabilities, `28297580`, `28437098`), then the most promising ones on all nine scans.
 
-All 9 scanned ground truth files, 870 values (22 Oct 2026):
+All 9 scanned ground truth files, 870 values (22 Oct 2026, on a developer's computer; the image's numbers are in *Versions* below):
 
 | Setting | Values correct | Wrong, not flagged | Not found | s / page* |
 | --- | --- | --- | --- | --- |
@@ -89,6 +89,63 @@ Almost all the time of a scan goes to Tesseract. Two changes, both with exactly 
 **Light vs full locator** on the 42 index PDFs with scanned pages: the same pages on all 42; the light one decided on 20, fell back 3 times, the other 19 have fewer than 10 scanned pages and are read whole at once. Index accuracy unchanged (67 of 68, the known Shoptet failure). On 6 cores both take about the same time in total (665 s vs 678 s): the light one wins on long PDFs (`60193336_2025`, 194 pages: 65 s vs 110 s) and loses a few seconds on mid-size scans and on a fallback. It reads 35 % less (the top third instead of whole pages), so it gains more on a machine with fewer cores, such as a small server running the Docker image.
 
 Settings (`config/fides.yaml`, `performance`): `ocr_workers` (0 = one per CPU core), `tesseract_threads` (1), `light_locator` (true). `scripts/run_reading.py` runs files in parallel processes and reads the pages of each one at a time.
+
+## Versions: the Docker image is the reference (CIPW-64)
+
+Another version of Tesseract, OpenCV or PyMuPDF reads the same scan a little differently. Measured on 24 Nov 2026 with the same code, models and ground truth (15 files, 1 379 values), each machine with an empty cache:
+
+| | Docker image | a developer's computer |
+| --- | --- | --- |
+| Tesseract | 5.5.0 (Debian 13) | 5.4.0.20240606 (Windows) |
+| OpenCV, PyMuPDF, Pillow | 5.1.0.95, 2.1, 13.0.0 | 5.0.0.93, 2.0, 12.3.0 |
+| **values correct** | **95.1 %** | 96.1 % |
+| wrong and not flagged (silent errors) | 4 | 3 |
+| wrong but flagged for review | 12 | 12 |
+| not found | 51 | 39 |
+
+**Which difference matters:** not the libraries. The same measurement in the image with OpenCV 5.0.0.93, with PyMuPDF 2.0, and with both and Pillow 12.3.0 (the developer's versions) gave the same counts for every file as the image's own versions. What is left is the Tesseract program (5.5.0 against 5.4.0, each built with its own Leptonica and compiler) and the rest of the platform (Windows, Python 3.14); which of them it is was not measured.
+
+**Cofidis runs the image, so only the image's numbers are quoted** (report, presentation, CIPW-19). Three CI runs on different processors (AMD EPYC 7763 and 9V74, Intel Xeon 6973P-C) gave identical counts for every file.
+
+**What is fixed**
+
+| Part | Where | Today |
+| --- | --- | --- |
+| Debian, Python | `Dockerfile`: `FROM python:…@sha256:…` | Debian 13 (trixie), Python 3.12.16 |
+| Tesseract, Leptonica | `Dockerfile`: `apt-get install tesseract-ocr=…` | 5.5.0-1+b1, 1.84.1-4 |
+| OCR models | `models/tessdata` in Git | official `tessdata` (ces, eng) |
+| Python packages, also the ones the others need | `requirements.lock` (`==`) | 60 packages |
+| Web app | `Dockerfile`: `FROM node:…@sha256:…`, `web/package-lock.json` | Node 22.23.5 |
+
+`tests/test_image_versions.py` refuses a package without a version, and CI compares the packages in the image with the lock. Not fixed: the other Debian libraries that are installed with them (`libgl1`, `libglib2.0-0`, image decoders such as libpng); they hand the pixels of a page over without loss, so they should not change a reading.
+
+`requirements.txt` stays the list of what Fides needs, with minimum versions. A package added there must also be added to `requirements.lock` (the test says so).
+
+**Measure in the image**
+
+- **In CI:** every push measures the ground truth in the image (`docker.yml`, *Extraction accuracy in the image*). The table is a notice on the run's page, the details are in the artifact `image-evaluation` (`evaluation.json`: every value that is not right). Below 95 % or above 4 silent errors the run fails and nothing is published; raise the thresholds when the extraction gets better.
+- **On your computer with Docker** (`docs/run.md`):
+
+  ```bash
+  docker compose build
+  docker compose run --rm fides python scripts/evaluate_extraction.py --json outputs/evaluation.json
+  ```
+
+- **In the dev container** (VS Code, *Reopen in Container*): it is built from the same `Dockerfile`, so `python scripts/evaluate_extraction.py` reads with the same versions.
+
+The cache of read pages (`outputs/cache/pagewords`) belongs to the versions that read them, so results of two machines never mix. The first line of the output names the versions.
+
+**Change a version on purpose**
+
+1. On a branch, change the version where it is fixed:
+   - *Base image:* `docker buildx imagetools inspect python:3.12-slim-trixie` prints the current digest; put it and the full version (`3.12.16-slim-trixie`) into `FROM`.
+   - *Tesseract:* the version on [packages.debian.org](https://packages.debian.org/trixie/tesseract-ocr). When Debian replaces a fixed version, the build stops with "Version … was not found".
+   - *One Python package:* its line in `requirements.lock`.
+   - *All Python packages:* `docker run --rm -v "$PWD:/w" -w /w python:3.12.16-slim-trixie sh -c "pip install -q -r requirements.txt && python scripts/versions.py --freeze"` prints the new list. Without Docker: let the `Dockerfile` install `requirements.txt` for one push; the run stops at the comparison and its notice *Python packages in the image* is the new list.
+2. Push. CI measures the accuracy with the new versions.
+3. Compare with the table above. Merge when it is not worse, and write the numbers here and in `docs/decisions.md`.
+
+Fixed versions get no security updates by themselves: check the base image and the packages at the latest before each release (`docs/production.md`).
 
 ## Batch run on all statements (`scripts/run_reading.py`)
 

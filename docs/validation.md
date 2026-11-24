@@ -63,7 +63,7 @@ On the 99 collected statements this lowers the values to review from 41 % to 27 
 4. **Never silent.** A taken reading keeps a note ("re-read at higher resolution: '2575872' read as '7575872', the checks agree"), the old reading stays among `Value.candidates`, the result lists every change (`Result.reread`) and its warnings name them.
 5. **What stays in doubt.** The values of checks that still fail stay flagged for review with every reading as a candidate, plus the value that would make the check pass (derived from the sum: offered, never applied). The app shows them as "Other readings"; picking one is CIPW-42.
 
-**Results.** Ground truth (`python scripts/evaluate_extraction.py`, `--no-reread` for the comparison):
+**Results.** Ground truth (`python scripts/evaluate_extraction.py`, `--no-reread` for the comparison; October 2026, on a developer's computer; the current numbers come from the Docker image: `docs/ocr.md`, Versions):
 
 | | without re-read | with re-read |
 | --- | --- | --- |

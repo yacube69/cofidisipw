@@ -54,6 +54,8 @@ Field accuracy against the ground truth (`python scripts/evaluate_extraction.py`
 | 99 statements: checks failed | 485 | 475 | 470 | **343** (96 with a PDF, 460 before) |
 | 99 statements: every check passes | | 33 | 35 | |
 
+These are the steps of the development in October 2026, measured on a developer's computer. **The current numbers are measured in the Docker image** on all 15 ground truth files (1 379 values, 24 Nov 2026): 95.1 % correct, 4 wrong and not flagged (0.3 %), 12 wrong but flagged, 51 not found (`docs/ocr.md`, Versions; CI measures them on every push).
+
 The last column counts values to review as the app shows them: flagged by the parser, OCR confidence below 75 without a confirming check, or part of a failed check.
 
 Per ground truth file: digital 100 %, Skyport 96 %, 09704086 98 %, 27587908 97 %, 28437098 89 %, Mondi (shaded scan) 84 %, ČEPS (IFRS, out of the Czech form) 73 %.
