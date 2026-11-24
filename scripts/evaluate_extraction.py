@@ -6,8 +6,8 @@ Usage:
     python scripts/evaluate_extraction.py --details       # list every wrong, missing and flagged value
     python scripts/evaluate_extraction.py --json out.json # the numbers, the versions and every value that is not right
 
-The numbers depend on the versions that read the pages (Tesseract, PyMuPDF, OpenCV), so they are printed first and
-kept in the JSON. What Cofidis runs is the Docker image: quote its numbers (docs/ocr.md, "Versions"):
+The numbers can depend on the versions that read the pages (Tesseract, PyMuPDF, OpenCV), so they are printed first
+and kept in the JSON. What Cofidis runs is the Docker image: quote its numbers (docs/ocr.md, "Versions"):
     docker compose run --rm fides python scripts/evaluate_extraction.py
 CI runs the same in the image on every push; `--min-accuracy` and `--max-silent-errors` make it fail when they drop.
 

@@ -92,7 +92,7 @@ Settings (`config/fides.yaml`, `performance`): `ocr_workers` (0 = one per CPU co
 
 ## Versions: the Docker image is the reference (CIPW-64)
 
-Another version of Tesseract, OpenCV or PyMuPDF reads the same scan a little differently. Measured on 24 Nov 2026 with the same code, models and ground truth (15 files, 1 379 values), each machine with an empty cache:
+The same scan can be read a little differently on another machine, with other versions of the programs that read it. Measured on 24 Nov 2026 with the same code, models and ground truth (15 files, 1 379 values), each machine with an empty cache:
 
 | | Docker image | a developer's computer |
 | --- | --- | --- |

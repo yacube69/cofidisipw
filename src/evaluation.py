@@ -79,7 +79,7 @@ class FileReport:
 
 @lru_cache(maxsize=1)
 def reader_versions() -> str:
-    """The programs that turn a page into words: another version of one of them reads a page differently (CIPW-64)."""
+    """The programs that turn a page into words: another version of one of them may read it differently (CIPW-64)."""
     get_settings().apply_tesseract()
     return f"tesseract {tesseract_version()}, pymupdf {pymupdf.VersionBind}, opencv {cv2.__version__}"
 
