@@ -68,6 +68,14 @@ def light(key: str, value: float | None, flag: str) -> Light | None:
     return "amber" if value > green_max or value >= amber_min else "red"
 
 
+def limits(key: str) -> dict[str, Any] | None:
+    """The limits of one ratio for the charts of the app: {"rule": "higher", "limits": [green, amber]}."""
+    if key not in LIMITS:
+        return None
+    rule, *numbers = LIMITS[key]
+    return {"rule": rule, "limits": numbers}
+
+
 def section_2008(code: str | None) -> str | None:
     """'25620' -> 'C': the CZ-NACE 2008 section of a code."""
     if not code or len(code) < 2 or not code[:2].isdigit():

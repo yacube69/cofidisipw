@@ -78,7 +78,7 @@ class RereadReport(BaseModel):
     cells: int = 0
     readings: int = 0
     changes: list[Change] = Field(default_factory=list)
-    proposals: int = Field(0, description="Values derived from a failed sum, offered as candidates only.")
+    proposals: int = Field(0, description="Values derived from a failed sum, never applied.")
     failed_before: int = 0
     failed_after: int = 0
     seconds: float = 0.0
@@ -320,7 +320,8 @@ def _apply(fs: FinancialStatements, cell: Cell, reading: Reading, report: Reread
 
 
 def propose(fs: FinancialStatements, cells: list[Cell], report: RereadReport) -> None:
-    """Values still in doubt keep every reading as a candidate, plus the value a failed check would need."""
+    """Values still in doubt keep every reading as a candidate. The value a failed check would need is a proposal:
+    nobody read it on the page, and with two values misread it is wrong although the check holds (CIPW-65)."""
     by_key = {(c.key, c.period): c for c in cells}
     failed = validate(fs).errors
     for (key, period), cell in by_key.items():
@@ -343,8 +344,8 @@ def propose(fs: FinancialStatements, cells: list[Cell], report: RereadReport) ->
                     checks = validate(fs).checks
                     holds = any(c.name == check.name and c.period == check.period and c.passed for c in checks)
                     value.value = original
-                    if holds and guess not in value.candidates:
-                        value.candidates = [*value.candidates, guess]
+                    if holds and guess not in value.candidates and guess not in value.proposals:
+                        value.proposals = [*value.proposals, guess]
                         report.proposals += 1
 
 
