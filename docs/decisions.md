@@ -2,6 +2,16 @@
 
 Log of project decisions. Newest first. Format: date, decision, reason.
 
+## 2026-11-24 — The web app starts with the verdict and leads through what to verify (CIPW-65)
+
+- **Decision:** the app follows the analyst's questions instead of the steps of the pipeline. A list of statements is the home, a case file the result, a review desk the verification, the statement as a table the detail (`docs/app.md`). It replaces the layout of 2026-10-21 (overview, extraction, validation, ratios, report as tabs).
+- **Why:** the rating was a small grey label; 20 values waited for verification and nothing led through them; a failed check named keys instead of numbers; the first screen was an empty form.
+- **How:** five proposals as mockups on the data of real statements (canvas "Fides UI návrhy"), built on Mobbin references (`docs/brand/inspiration.md`). Four of them are used together, with the charts of the fifth.
+- **Derived amounts are questions, not readings:** the amount a failed sum asks for was listed among the readings, also in our first mockup. On three more samples it was right for 4 to 5 of 6 checks and wrong for current assets of Mondi Štětí 2025. It is now kept apart (`Value.proposals`), drawn dashed, and has a warning.
+- **A failing check is never saved by Enter:** saving needs a check that holds. Confirming amounts of a failing check as printed has its own button, because it removes their review flag.
+- **The sentences of the case file come from fixed rules,** not from a model, so each one can be traced to its amounts; the input of the AI report is unchanged.
+- **Affected tasks:** CIPW-65, CIPW-41, CIPW-42, CIPW-18, CIPW-48 (usability test).
+
 ## 2026-11-24 — Tesseract 5.5.4 in the image, and what the two Tesseracts showed about the parser (CIPW-64)
 
 - **Tesseract 5.5.4, built from the source of the release** (its commit is checked), replaces Debian's 5.5.0. On the ground truth in the image 95.7 % → 96.2 % with the same parser; on 48 scans without ground truth about equal (5 434 and 5 439 values, 298 and 309 failed checks, 55 and 59 models with a score). It fixes the 14 CVEs Debian lists as open for 5.5.0. The price: we follow its releases ourselves, and a build without a cache takes a few minutes longer.

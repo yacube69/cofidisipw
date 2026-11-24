@@ -29,7 +29,7 @@ flowchart LR
   - The language model receives the assessment input: numbers, ratios, scores, company name and industry, never the PDF (`docs/llm.md`).
   - With a Mistral model on Cofidis' own server (`llm.url`), nothing leaves the network.
   - With `offline: true` nothing leaves at all: ARES falls back to its snapshot and the assessment is rule-based.
-- **Updates:** a new version is a new image tag (`0.3.1`, `1.0.0`), and the tag in `docker-compose.yml` says which one runs. Rollback means going back to the previous tag; the database stays.
+- **Updates:** a new version is a new image tag (`0.9.0`, `1.0.0`), and the tag in `docker-compose.yml` says which one runs. Rollback means going back to the previous tag; the database stays.
   - For a server without internet, every release has the image as a file (`fides-<version>.tar.gz`, `docker load`).
 - **Audit:** every result names what produced it (`Result.audit`, CIPW-45): the version and commit, the settings hash, the OCR configuration, the prompt version and the model, the user, and every correction with its time. The run log has one line per stage.
 
