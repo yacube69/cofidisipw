@@ -69,7 +69,7 @@ export function claims(result: ResultView, rows: ValueRow[]): Claim[] {
 
   const equity = get("equity");
   if (equity !== null && equity < 0) {
-    add({ id: "equity", head: "Equity is negative", text: "The liabilities are larger than the assets.", figure: short(equity), sources: ["equity:current"], tone: "weak" });
+    add({ id: "equity", head: "Equity is negative", text: "The liabilities are larger than the assets.", figure: `${short(equity)} Kč`, sources: ["equity:current"], tone: "weak" });
   }
 
   // liquidity
@@ -96,7 +96,7 @@ export function claims(result: ResultView, rows: ValueRow[]): Claim[] {
       id: "group",
       head: `The group holds ${percent(group / due)} of the short-term debt`,
       text: `${show(group)} of ${show(due)} is owed to the controlling or a controlled entity.`,
-      figure: short(group),
+      figure: `${short(group)} Kč`,
       sources: ["group_payables_short_term:current", "liabilities_short_term:current"],
       tone: "neutral",
     });
@@ -136,7 +136,7 @@ export function claims(result: ResultView, rows: ValueRow[]): Claim[] {
           ? before !== null && before < 0 ? "A profit after a loss the year before" : "The year ends with a profit"
           : change <= -0.25 ? `Profit fell by ${percent(-change)}` : change >= 0.25 ? `Profit rose by ${percent(change)}` : "Profit is close to the year before",
       text: before === null ? `${show(profit)} for the year.` : `${show(profit)} after ${show(before)} the year before.`,
-      figure: short(profit),
+      figure: `${short(profit)} Kč`,
       sources: [`${profitKey}:current`, `${profitKey}:prior`],
       tone: profit < 0 || (change !== null && change <= -0.5) ? "weak" : change !== null && change >= 0 ? "good" : "neutral",
     });

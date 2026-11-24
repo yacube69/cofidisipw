@@ -231,7 +231,7 @@ function SourcePanel({ result, claim, rows, index, onIndex }: { result: ResultVi
         <strong>{row.officialLabel || row.name}</strong>
         <span className="muted">page {row.value.page}</span>
       </div>
-      <PageSource result={result} page={row.value.page!} bbox={row.value.bbox} zoom={1.7} height={300} label={`Page ${row.value.page} of ${result.file}`} />
+      <PageSource result={result} page={row.value.page!} bbox={row.value.bbox} zoom={1.45} height={320} label={`Page ${row.value.page} of ${result.file}`} />
       <dl>
         <dt>Line</dt><dd>{[row.code, row.name].filter(Boolean).join(" ")}, {PERIOD_LABEL[row.period].toLowerCase()}</dd>
         <dt>Read as</dt><dd><strong className="num">{formatAmount(row.value.value, unit)}</strong> {unitLabel(unit)}</dd>

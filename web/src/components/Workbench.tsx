@@ -169,7 +169,7 @@ function Inspector({ result, rows, line, row, unit, checks, onSelect, onCorrect 
 }) {
   const pages = useMemo(() => statementPages(result), [result]);
   const [page, setPage] = useState<number>(row?.value.page ?? pages[0] ?? 1);
-  const [zoom, setZoom] = useState<Zoom>(1);
+  const [zoom, setZoom] = useState<Zoom>(1.5);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const boxes = useRef(new Map<string, SVGRectElement>());

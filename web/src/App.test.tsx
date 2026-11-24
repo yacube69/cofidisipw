@@ -279,6 +279,10 @@ describe("Review desk", () => {
     const check = screen.getByRole("region", { name: "The check" });
     expect(within(check).getByText("The check fails")).toBeTruthy();
     expect(within(check).getByText(/Off by 181.379 tis\. Kč/)).toBeTruthy();
+    // amounts of a failing check are never saved by Enter or the main button, only by their own one
+    expect((screen.getByRole("button", { name: "Save and next" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.submit(document.querySelector(".desk-form")!);
+    expect(saved).toBe(false);
     expect(screen.getByRole("button", { name: "Confirm all 3 amounts as printed" })).toBeTruthy();
 
     // the amount the check needs was not read: it says so, and nothing is saved until it is confirmed

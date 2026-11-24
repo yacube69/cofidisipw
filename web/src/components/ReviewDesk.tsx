@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { api, type Amount } from "../lib/api";
 import { formatAmount, parseAmount, unitLabel } from "../lib/format";
 import { caseOf, href } from "../lib/route";
@@ -59,7 +59,8 @@ export function ReviewDesk({ result, rows, dictionary, canVerify, onSave }: Prop
   const activeId = cell && task?.values.some((v) => cellId(v) === cell) ? cell : firstCell;
   const row = activeId ? byId.get(activeId) ?? null : null;
 
-  useEffect(() => {
+  // before the new task is painted: an amount typed right after it must not be cleared
+  useLayoutEffect(() => {
     setCell(null);
     setDrafts({});
     setTried(null);
@@ -118,10 +119,11 @@ export function ReviewDesk({ result, rows, dictionary, canVerify, onSave }: Prop
     }
   };
   const all = (): Amount[] => cells.map((id) => ({ key: byId.get(id)!.key, period: byId.get(id)!.period, value: amountOf(id) as number }));
+  // Enter saves only what the check supports: amounts of a failing check are confirmed with their own button
+  const ready = !!task && !busy && !invalid && !pending && canVerify && (task.kind === "value" || (holds && changed.length > 0));
   const submit = (e?: FormEvent) => {
     e?.preventDefault();
-    if (!task || busy || invalid || pending || !canVerify) return;
-    void save(task.kind === "check" && holds ? changed : all());
+    if (ready) void save(task!.kind === "check" ? changed : all());
   };
   const skip = () => {
     if (!task || !tasks) return;
@@ -195,7 +197,7 @@ export function ReviewDesk({ result, rows, dictionary, canVerify, onSave }: Prop
                   <p className="muted">{[row.officialLabel, row.value.page && `page ${row.value.page}`, row.code].filter(Boolean).join(", ")}</p>
                 </div>
                 {row.value.page !== null && (
-                  <PageSource result={result} page={row.value.page} bbox={row.value.bbox} zoom={1.25} height={220} label={`The row on page ${row.value.page} of ${result.file}`} />
+                  <PageSource result={result} page={row.value.page} bbox={row.value.bbox} zoom={1.08} height={230} label={`The row on page ${row.value.page} of ${result.file}`} />
                 )}
                 <form className="desk-form" onSubmit={submit}>
                   <div className="desk-read">
@@ -236,12 +238,17 @@ export function ReviewDesk({ result, rows, dictionary, canVerify, onSave }: Prop
                   <div className="desk-actions">
                     {canVerify ? (
                       <>
-                        <button type="submit" className="btn primary" disabled={busy || invalid || pending}>
-                          {busy ? "Saving…" : task.kind === "value" ? (changed.length ? "Save and next" : "Confirm and next")
-                            : holds ? "Save and next" : `Confirm all ${cells.length} amounts as printed`}
+                        <button type="submit" className="btn primary" disabled={!ready}>
+                          {busy ? "Saving…" : task.kind === "value" && changed.length === 0 ? "Confirm and next" : "Save and next"}
                         </button>
+                        {task.kind === "check" && !holds && (
+                          <button type="button" className="btn" disabled={busy || invalid || pending} onClick={() => void save(all())}
+                            title="The page really prints these amounts, so the statement itself does not add up">
+                            Confirm all {cells.length} amounts as printed
+                          </button>
+                        )}
                         <button type="button" className="btn" onClick={skip} disabled={busy}>Not readable, skip</button>
-                        <span className="faint small">Enter confirms, 1 to 9 choose an amount, S skips</span>
+                        <span className="faint small">Enter saves, 1 to 9 choose an amount, S skips</span>
                       </>
                     ) : (
                       <span className="muted">Your role can read this but not verify it.</span>

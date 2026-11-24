@@ -3,16 +3,24 @@ import { formatNumber, formatRatio } from "../lib/format";
 import { ratioLight } from "../lib/summary";
 import type { Light, Ratio, ResultView } from "../types";
 
-const billions = (czk: number) => (Math.abs(czk) >= 1e9 ? formatNumber(czk / 1e9, 1) : formatNumber(czk / 1e6, Math.abs(czk) >= 1e7 ? 0 : 1));
+/** One scale for a whole chart, by its largest amount: billions, millions or thousands of Kč. */
+function scaleOf(largest: number): { unit: string; text: (czk: number) => string } {
+  const abs = Math.abs(largest);
+  const [unit, by, decimals] = abs >= 1e10 ? ["bn Kč", 1e9, 1] as const
+    : abs >= 1e8 ? ["m Kč", 1e6, 0] as const
+      : abs >= 1e6 ? ["m Kč", 1e6, 1] as const
+        : ["tis. Kč", 1e3, 0] as const;
+  return { unit, text: (czk) => formatNumber(czk / by, decimals) };
+}
 
-function Bar({ parts, total, unit }: { parts: Part[]; total: number; unit: string }) {
+function Bar({ parts, total, unit, text }: { parts: Part[]; total: number; unit: string; text: (czk: number) => string }) {
   return (
-    <div className="stack-bar" role="img" aria-label={parts.map((p) => `${p.label} ${billions(p.czk)} ${unit}`).join(", ")}>
+    <div className="stack-bar" role="img" aria-label={parts.map((p) => `${p.label} ${text(p.czk)} ${unit}`).join(", ")}>
       {parts.map((p) => {
         const share = p.czk / total;
         return (
-          <div key={p.key} className={`part ${p.key}`} style={{ flexGrow: p.czk }} title={`${p.label}: ${billions(p.czk)} ${unit}, ${formatNumber(share * 100)} %`}>
-            {share > 0.045 && <strong className="num">{billions(p.czk)}</strong>}
+          <div key={p.key} className={`part ${p.key}`} style={{ flexGrow: p.czk }} title={`${p.label}: ${text(p.czk)} ${unit}, ${formatNumber(share * 100)} %`}>
+            {share > 0.045 && <strong className="num">{text(p.czk)}</strong>}
             {share > 0.09 && <span>{p.label}</span>}
           </div>
         );
@@ -25,19 +33,18 @@ function Bar({ parts, total, unit }: { parts: Part[]; total: number; unit: strin
 export function Structure({ result }: { result: ResultView }) {
   const s = structure(result);
   if (!s) return null;
-  const unit = s.total >= 1e9 ? "bn Kč" : "m Kč";
-  const scaled = (parts: Part[]) => parts;
+  const { unit, text } = scaleOf(s.total);
   const fixed = s.assets.find((p) => p.key === "fixed")?.czk ?? 0;
   const lasting = s.financing.filter((p) => p.key === "equity" || p.key === "long").reduce((sum, p) => sum + p.czk, 0);
   return (
     <section className="panel chart" aria-labelledby="structure-title">
       <h2 id="structure-title">{fixed > lasting ? "Fixed assets stand partly on short-term money" : "Fixed assets are covered by long-term money"}</h2>
-      <p className="muted">Balance sheet, {unit}, total {billions(s.total)}</p>
+      <p className="muted">Balance sheet, {unit}, total {text(s.total)}</p>
       <div className="structure">
         <span>Assets</span>
-        <Bar parts={scaled(s.assets)} total={s.total} unit={unit} />
+        <Bar parts={s.assets} total={s.total} unit={unit} text={text} />
         <span>Financed by</span>
-        <Bar parts={scaled(s.financing)} total={s.total} unit={unit} />
+        <Bar parts={s.financing} total={s.total} unit={unit} text={text} />
       </div>
     </section>
   );
@@ -51,19 +58,17 @@ export function Bridge({ result }: { result: ResultView }) {
   const top = Math.max(...values, 0);
   const bottom = Math.min(...values, 0);
   const range = top - bottom || 1;
-  const unit = Math.max(Math.abs(top), Math.abs(bottom)) >= 1e9 ? "m Kč" : Math.max(Math.abs(top), Math.abs(bottom)) >= 1e7 ? "m Kč" : "tis. Kč";
-  const scale = unit === "m Kč" ? 1e6 : 1e3;
-  const decimals = Math.max(Math.abs(top), Math.abs(bottom)) / scale < 100 ? 1 : 0;
+  const { unit, text } = scaleOf(Math.min(Math.max(Math.abs(top), Math.abs(bottom)), 9e9)); // up to billions in millions
   const pos = (v: number) => ((v - bottom) / range) * 100;
   return (
-    <section className="panel chart" aria-labelledby="bridge-title">
+    <section className="panel chart bridge-panel" aria-labelledby="bridge-title">
       <h2 id="bridge-title">From operating result to profit</h2>
       <p className="muted">{unit}, current year</p>
       <div className="bridge" style={{ gridTemplateColumns: `repeat(${steps.length}, minmax(0, 1fr))` }}>
         {steps.map((s) => {
           const low = Math.min(s.from, s.to);
           const high = Math.max(s.from, s.to);
-          const label = `${!s.total && s.czk > 0 ? "+" : ""}${formatNumber(s.czk / scale, decimals)}`;
+          const label = `${!s.total && s.czk > 0 ? "+" : ""}${text(s.czk)}`;
           return (
             <div key={s.label} className="bridge-col">
               <div className="bridge-plot">
