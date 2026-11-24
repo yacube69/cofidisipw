@@ -37,11 +37,15 @@ def test_the_lock_has_everything_requirements_txt_asks_for():
 
 def test_the_base_images_are_fixed_by_digest():
     images = re.findall(r"^FROM (\S+)", DOCKERFILE, re.M)
-    assert len(images) == 2
+    assert len(images) == 3 and len(set(images)) == 2  # Node, and one Python to build Tesseract and to run the app
     assert all(re.fullmatch(r"[a-z]+:\d+\.\d+\.\d+-[a-z-]+@sha256:[0-9a-f]{64}", image) for image in images), images
 
 
 def test_tesseract_and_the_python_packages_are_fixed():
-    for package in ("tesseract-ocr", "libtesseract5", "libleptonica6", "tesseract-ocr-ces", "tesseract-ocr-eng"):
-        assert re.search(rf"^\s+{package}=\S+ \\$", DOCKERFILE, re.M), package
+    assert re.search(r"^ARG TESSERACT_VERSION=\d+\.\d+\.\d+$", DOCKERFILE, re.M)
+    assert re.search(r"^ARG TESSERACT_COMMIT=[0-9a-f]{40}$", DOCKERFILE, re.M)
+    assert 'test "$(git rev-parse HEAD)" = "$TESSERACT_COMMIT"' in DOCKERFILE
+    built, run = (re.search(rf"{name}=(\S+)", DOCKERFILE)[1] for name in ("libleptonica-dev", "libleptonica6"))
+    assert built == run  # Tesseract runs with the Leptonica it was built with
+    assert "tesseract-ocr" not in re.sub(r"https?://\S+", "", DOCKERFILE)  # not Debian's
     assert "--no-deps -r requirements.lock" in DOCKERFILE and "-r requirements.txt" not in DOCKERFILE
