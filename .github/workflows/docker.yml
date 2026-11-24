@@ -61,8 +61,7 @@ jobs:
         shell: bash # with pipefail, so a failure before `tee` fails the step
         run: |
           # shown as notices on the run's page too, which needs no sign-in (unlike the log and the artifacts)
-          notice() { echo "::notice title=$1::$(sed -z -e 's/%/%25/g' -e 's/
-/%0A/g')"; }
+          notice() { echo "::notice title=$1::$(sed -z -e 's/%/%25/g' -e 's/\n/%0A/g')"; }
           mkdir -p /tmp/versions
           docker run --rm fides:ci python scripts/versions.py | tee /tmp/versions/versions.json
           docker run --rm fides:ci python scripts/versions.py --freeze | tee /tmp/versions/requirements.freeze.txt
@@ -110,8 +109,7 @@ jobs:
           mkdir -p /tmp/evaluation && chmod 777 /tmp/evaluation
           docker run --rm -v "$PWD/data:/workspace/data:ro" -v /tmp/evaluation:/tmp/evaluation fides:ci \
             python scripts/evaluate_extraction.py --json /tmp/evaluation/evaluation.json | tee /tmp/evaluation/evaluation.txt
-          echo "::notice title=Extraction accuracy in the image::$(sed -z -e 's/%/%25/g' -e 's/
-/%0A/g' /tmp/evaluation/evaluation.txt)"
+          echo "::notice title=Extraction accuracy in the image::$(sed -z -e 's/%/%25/g' -e 's/\n/%0A/g' /tmp/evaluation/evaluation.txt)"
 
       - name: Keep the versions and the accuracy
         if: always()
