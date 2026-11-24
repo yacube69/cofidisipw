@@ -20,7 +20,7 @@ permissions:
 jobs:
   image:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
 
@@ -57,6 +57,14 @@ jobs:
           echo "uid $uid"
           test "$uid" = "10001"
 
+      - name: Versions in the image (CIPW-64)
+        shell: bash # with pipefail, so a failure before `tee` fails the step
+        run: |
+          mkdir -p /tmp/versions
+          docker run --rm fides:ci python scripts/versions.py | tee /tmp/versions/versions.json
+          docker run --rm fides:ci python scripts/versions.py --freeze > /tmp/versions/requirements.freeze.txt
+          wc -l /tmp/versions/requirements.freeze.txt
+
       - name: Pipeline test inside the image (digital sample statement, no LLM)
         run: |
           mkdir -p /tmp/out && chmod 777 /tmp/out  # the container's user (uid 10001) writes the result here
@@ -85,8 +93,30 @@ jobs:
             curl -fsS --max-time 900 -F "file=@data/raw/${f}_statement.pdf;type=application/pdf"               http://localhost:8001/api/analyse -o "/tmp/e2e/${f}.json"
             echo "${f}: $(( $(date +%s) - start )) s"
             python3 scripts/check_e2e.py "/tmp/e2e/${f}.json" http://localhost:8001
+            # the full result with the words of every page: what the OCR of the image read (CIPW-64)
+            id=$(python3 -c "import json; print(json.load(open('/tmp/e2e/${f}.json'))['id'])")
+            curl -fsS "http://localhost:8001/api/results/${id}/export" -o "/tmp/e2e/${f}.result.json"
           done
           docker rm -f fides-e2e
+
+      - name: Extraction accuracy in the image (CIPW-19, CIPW-64)
+        shell: bash # with pipefail, so a failure before `tee` fails the step
+        run: |
+          # the numbers to quote: the ground truth read by exactly what Cofidis runs (docs/ocr.md, "Versions")
+          mkdir -p /tmp/evaluation && chmod 777 /tmp/evaluation
+          docker run --rm -v "$PWD/data:/workspace/data:ro" -v /tmp/evaluation:/tmp/evaluation fides:ci \
+            python scripts/evaluate_extraction.py --json /tmp/evaluation/evaluation.json | tee /tmp/evaluation/evaluation.txt
+
+      - name: Keep the versions and the accuracy
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: image-evaluation
+          path: |
+            /tmp/versions/
+            /tmp/evaluation/
+          if-no-files-found: ignore
+          retention-days: 90
 
       - name: Keep the end-to-end results (the JSON the app returned for each company)
         if: always()
