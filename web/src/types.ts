@@ -23,6 +23,8 @@ export interface Value {
   needs_review: boolean;
   confirmed_by?: string | null; // a passing accounting check that includes this value
   candidates: number[];
+  /** Amounts a failed check would need (CIPW-65): derived from the sum, nobody read them on the page. */
+  proposals?: number[];
   note: string | null;
 }
 
@@ -57,6 +59,14 @@ export interface FinancialStatements {
   income_statement: Record<string, LineItem>;
 }
 
+/** One amount in the equation of a check (CIPW-65). */
+export interface CheckTerm {
+  key: string;
+  period: Period;
+  sign: 1 | -1;
+  side: "left" | "right";
+}
+
 export interface CheckResult {
   name: string;
   period: "current" | "prior" | "gross" | null;
@@ -67,6 +77,8 @@ export interface CheckResult {
   difference: number | null;
   fields: string[];
   message: string;
+  terms?: CheckTerm[]; // results saved before CIPW-65 have none
+  relation?: "=" | "≤";
 }
 
 export interface ValidationReport {
@@ -125,10 +137,18 @@ export interface Bankruptcy {
 
 // benchmarks, report and number_check are free-form dicts in Python until CIPW-14/16/17 fix them
 
+export interface IndustryBenchmark {
+  value: number;
+  unit: string;
+  sector: string;
+  period: string;
+}
+
 export interface Benchmarks {
   mock?: boolean;
   source?: string;
-  ratios: Record<string, { value: number; green_min: number; amber_min: number; light: Light }>;
+  ratios: Record<string, { value: number | null; light: Light | null; prior_value?: number | null; prior_light?: Light | null }>;
+  industry_benchmarks?: Record<string, IndustryBenchmark>;
 }
 
 export interface Report {
@@ -141,6 +161,7 @@ export interface Report {
   risks: string[];
   red_flags: string[];
   rating: { value: Rating | null; reasoning: string };
+  recommendation?: { level: string; label: string; criteria: string[] } | null;
   data_quality_note?: string;
 }
 
@@ -228,6 +249,48 @@ export interface StoredResult {
   owner: string | null;
   created_at: string;
   updated_at: string;
+  summary?: Summary | null;
+}
+
+/** One result in a few numbers (src/summary.py, CIPW-65). */
+export interface Summary {
+  company: string | null;
+  ico: string | null;
+  industry: string | null;
+  period_end: string | null;
+  scope: "full" | "abbreviated" | null;
+  consolidation: "individual" | "consolidated" | null;
+  source: "ocr" | "text_layer";
+  rating: Rating | null;
+  report_source: "rules" | "llm" | null;
+  models: ({ key: string; name: string; score: number | null; zone: Zone | null; flag: Flag } & ModelLimits)[];
+  values: number;
+  to_verify: number;
+  verified_by_hand: number;
+  checks: number;
+  failed: number;
+  error: string | null;
+}
+
+export interface ModelLimits {
+  distress: number;
+  safe: number;
+  higher_is_safer: boolean;
+}
+
+export interface RatioLimits {
+  rule: "range" | "higher" | "lower";
+  limits: number[];
+}
+
+/** One thing to verify: a failed check with its amounts, or one doubted amount (src/review_desk.py, CIPW-65). */
+export interface ReviewTask {
+  id: string;
+  kind: "check" | "value";
+  check: CheckResult | null;
+  values: { key: string; period: Period }[];
+  /** The amount the check would hold with; derived: from the sum, not read on the page. */
+  suggestion: { key: string; period: Period; value: number; solves: number; derived: boolean } | null;
 }
 
 export interface ResultView {
@@ -253,6 +316,8 @@ export interface ResultView {
   number_check: NumberCheck | null;
   stages: StageRun[];
   stubbed_stages: string[];
+  /** The limits behind the charts (CIPW-65). */
+  limits?: { ratios: Record<string, RatioLimits>; models: Record<string, ModelLimits> };
   errors: string[];
   warnings: string[];
   audit: Audit | null;
@@ -270,6 +335,8 @@ export interface LineDef {
 export interface Sample {
   id: string;
   label: string;
+  file?: string;
+  summary?: Summary | null;
 }
 
 /** Statement pages the user entered ("75-76"); empty = found automatically. */

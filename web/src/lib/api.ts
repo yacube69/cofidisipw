@@ -1,4 +1,10 @@
-import type { AuthState, Company, LineDef, Period, ResultView, Sample, StatementPages, StoredResult } from "../types";
+import type { AuthState, CheckResult, Company, LineDef, Period, ResultView, ReviewTask, Sample, StatementPages, StoredResult } from "../types";
+
+export interface Amount {
+  key: string;
+  period: Period;
+  value: number | null;
+}
 
 /** Fired when the server answers 401: the session ended, the app shows the sign-in (CIPW-62). */
 export const SIGNED_OUT = "fides-signed-out";
@@ -51,6 +57,13 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     }).then((r) => json<ResultView>(r)),
+  /** Several values of one check together (the review desk, CIPW-65). */
+  correctAll: (id: string, values: Amount[]) =>
+    post(`/api/results/${encodeURIComponent(id)}/corrections/batch`, { values }).then((r) => json<ResultView>(r)),
+  review: (id: string) => fetch(`/api/results/${encodeURIComponent(id)}/review`).then((r) => json<ReviewTask[]>(r)),
+  /** The checks with other amounts; nothing is saved. */
+  trial: (id: string, values: Amount[]) =>
+    post(`/api/results/${encodeURIComponent(id)}/trial`, { values }).then((r) => json<CheckResult[]>(r)),
   pageUrl: (id: string, page: number) => `/api/results/${encodeURIComponent(id)}/pages/${page}`,
   exportUrl: (id: string) => `/api/results/${encodeURIComponent(id)}/export`,
   reportUrl: (id: string) => `/api/results/${encodeURIComponent(id)}/report.pdf`,

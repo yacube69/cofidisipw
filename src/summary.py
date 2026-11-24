@@ -8,12 +8,20 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
+from src.ratios.bankruptcy import MODELS
 from src.result import Result
 from src.schema import Value
 from src.validation.review import periods_of
 
 Confidence = Literal["high", "check", "review", "manual"]
 HIGH_CONF, LOW_CONF = 90, 75  # OCR confidence: 90 and more is clean, below 75 is poor
+
+
+def model_limits() -> dict[str, dict[str, Any]]:
+    """Where the zones of each bankruptcy model end, for the charts of the app."""
+    return {
+        m.key: {"distress": m.distress, "safe": m.safe, "higher_is_safer": m.higher_is_safer} for m in MODELS
+    }
 
 
 def confidence(value: Value, in_failed_check: bool) -> Confidence:
@@ -50,6 +58,7 @@ def summarise(result: Result) -> dict[str, Any]:
     levels = [level for _, _, _, level in values(result)]
     checks = [c for c in result.validation.checks if c.severity == "error"] if result.validation else []
     report = result.report or {}
+    limits = model_limits()
     return {
         "company": result.display_name,
         "ico": meta.ico,
@@ -61,8 +70,10 @@ def summarise(result: Result) -> dict[str, Any]:
         "rating": (report.get("rating") or {}).get("value"),
         "report_source": report.get("source"),
         "models": [
-            {"key": m.key, "name": m.name, "score": m.current.score, "zone": m.current.zone, "flag": m.current.flag}
+            {"key": m.key, "name": m.name, "score": m.current.score, "zone": m.current.zone, "flag": m.current.flag,
+             **limits[m.key]}
             for m in (result.bankruptcy.models if result.bankruptcy else [])
+            if m.key in limits  # a model Fides no longer computes has no zones to draw
         ],
         "values": len(levels),
         "to_verify": levels.count("review"),

@@ -56,26 +56,29 @@ def test_every_failed_check_is_a_task_with_its_equation(mondi):
     cash = next(t for t in checks if t["check"]["fields"] == ["cash"])
     assert [c["period"] for c in cash["values"]] == ["gross", "adjustment", "current"]
     assert [t["side"] for t in cash["check"]["terms"]] == ["left", "left", "right"]
-    # the gross amount read as 201 565 has another reading, the printed 20 186, and the check holds with it
-    assert cash["suggestion"] == {"key": "cash", "period": "gross", "value": 20_186_000.0, "solves": 1}
+    # the gross amount is read as 201 565, the page prints 20 186: the sum names it, so it is only a question
+    assert cash["suggestion"] == {"key": "cash", "period": "gross", "value": 20_186_000.0, "solves": 1, "derived": True}
     # together the tasks cover every value the list counts
     covered = {(c["key"], c["period"]) for t in todo for c in t["values"]}
     assert {(k, p) for k, p, _, level in values(mondi) if level == "review"} <= covered
 
 
-def test_one_reading_can_solve_two_checks(mondi):
+def test_one_amount_can_solve_two_checks(mondi):
     result = next(t for t in tasks(mondi) if t["check"] and t["check"]["fields"][0] == "financial_result")
     assert result["suggestion"]["key"] == "financial_result" and result["suggestion"]["solves"] == 2
+    assert result["suggestion"]["value"] == -132_321_000  # read as 321: the digits it looks like
 
 
-def test_a_derived_amount_is_never_suggested(mondi):
-    """Current assets: the sum alone would need a correction of 1 010 774, but the page prints -1 010 825, because
-    the gross amount is misread too."""
-    for period in ("gross", "adjustment", "current"):
-        value = mondi.statements.value("current_assets", period)
-        value.proposals, value.candidates = [*value.candidates], []
+def test_a_derived_amount_says_so_and_a_real_reading_goes_first(mondi):
+    """Current assets: the sum needs other amounts than the page prints (5 454 486 and -1 010 825), because two of
+    the three are misread. What the sum needs is marked as derived; a reading that fits wins over it."""
     todo = next(t for t in tasks(mondi) if t["check"] and t["check"]["fields"] == ["current_assets"])
-    assert todo["suggestion"] is None
+    assert todo["suggestion"]["derived"] and abs(todo["suggestion"]["value"]) not in (5_454_486_000, 1_010_825_000)
+    mondi.statements.value("cash", "adjustment").candidates = [-181_379_000.0]
+    cash = next(t for t in tasks(mondi) if t["check"] and t["check"]["fields"] == ["cash"])
+    assert cash["suggestion"] == {
+        "key": "cash", "period": "adjustment", "value": -181_379_000.0, "solves": 1, "derived": False,
+    }  # fmt: skip
 
 
 def test_a_check_whose_amounts_a_person_confirmed_is_no_task(mondi):

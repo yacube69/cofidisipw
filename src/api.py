@@ -55,7 +55,6 @@ from src.corrections import NoSuchValue, correct
 from src.integrations.ares import lookup
 from src.line_items import load_dictionary
 from src.pipeline import run_pipeline
-from src.ratios.bankruptcy import MODELS
 from src.ratios.benchmarks import LIMITS, limits
 from src.report.fallback import rule_based_report
 from src.report.pdf import render_report, report_filename
@@ -64,7 +63,7 @@ from src.review_desk import tasks, trial
 from src.schema import Period
 from src.settings import ROOT, get_settings
 from src.storage import Store
-from src.summary import summarise
+from src.summary import model_limits, summarise
 from src.version import package_version
 
 SETTINGS = get_settings()
@@ -78,8 +77,11 @@ PRIVATE = {"Cache-Control": "private, max-age=3600"}  # page images: the browser
 
 # id -> (label, saved Result). Make a sample with `python scripts/make_sample_result.py <pdf>`.
 SAMPLES = {
-    "26701529-2024": ("Digital PDF · abbreviated · 2024", FIXTURES / "result_26701529_2024.json"),
     "mondi-2025": ("Mondi Štětí a.s. · 2025 · shaded scan", FIXTURES / "result_26161516_2025.json"),
+    "ceska-posta-2024": ("Česká pošta, s.p. · 2024 · scan", FIXTURES / "result_47114983_2024.json"),
+    "albatros-2024": ("Albatros Media a.s. · annual report", FIXTURES / "result_28377141_2024.json"),
+    "iveco-2025": ("Iveco Czech Republic, a. s. · 2025 · digital", FIXTURES / "result_48171131_2025.json"),
+    "26701529-2024": ("Digital PDF · abbreviated · 2024", FIXTURES / "result_26701529_2024.json"),
 }
 
 STORE = Store(SETTINGS.storage.path)
@@ -185,9 +187,7 @@ def _view(result_id: str, stored: Stored | Result) -> dict:
     data["stubbed_stages"] = result.stubbed_stages
     data["limits"] = {  # for the charts of the app (CIPW-65)
         "ratios": {key: limits(key) for key in LIMITS},
-        "models": {
-            m.key: {"distress": m.distress, "safe": m.safe, "higher_is_safer": m.higher_is_safer} for m in MODELS
-        },
+        "models": model_limits(),
     }
     if isinstance(stored, Stored):
         data["owner"], data["sample"] = stored.owner, stored.sample
