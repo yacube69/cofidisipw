@@ -225,6 +225,14 @@ def _noise(word: str) -> bool:
     return len(letters) <= 2 and not letters.isdigit()
 
 
+def _without_formulas(text: str) -> str:
+    """Without the formulas in parentheses, from the inside out: a formula can hold another one, or a parenthesis OCR
+    read for a digit ("(č124+4(127 až 133))")."""
+    while (shorter := _FORMULA.sub(" ", text)) != text:
+        text = shorter
+    return text
+
+
 def clean_label(label: str) -> str:
     """The name alone: without noise and a garbled označení in front, formulas in parentheses and specks at the
     end."""
@@ -232,7 +240,7 @@ def clean_label(label: str) -> str:
     code = lead_code(text)
     text = _HEAD_NOISE.sub("", text[len(code) :] if code else text)
     text = _HEAD_NOISE.sub("", _SHORT_CODE.sub("", text))
-    words = _FORMULA.sub(" ", text).split()
+    words = _without_formulas(text).split()
     while len(words) > 1 and _noise(words[-1]):
         words.pop()
     return " ".join(words)

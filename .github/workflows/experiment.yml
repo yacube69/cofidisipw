@@ -1,5 +1,5 @@
-# Temporary (CIPW-64): Debian's Tesseract 5.5.0 against 5.5.4 on the statements without ground truth, and how the parser
-# sees the liabilities page of AUDIO PARTNER with 5.5.0.
+# Temporary (CIPW-64): the scans read by Tesseract 5.5.0 (Debian) and 5.5.4 (source) in one container, with the parser of
+# this branch; what only one of them finds.
 name: Experiment CIPW-64
 
 on:
@@ -10,49 +10,30 @@ permissions:
   contents: read
 
 jobs:
-  general:
-    name: general ${{ matrix.tesseract }} ${{ matrix.shard }}
+  compare:
+    name: compare ${{ matrix.shard }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        tesseract: ["5.5.0", "5.5.4"]
-        shard: [0, 1, 2, 3]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
     steps:
       - uses: actions/checkout@v7
 
-      - name: Build
+      - name: Build the image with both
         shell: bash
         run: |
-          if [ "${{ matrix.tesseract }}" = "5.5.0" ]; then
-            git fetch -q --depth 1 origin main && git show FETCH_HEAD:Dockerfile > Dockerfile
-          fi
           docker build -q -t fides:ci .
-          docker run --rm fides:ci tesseract --version
+          printf '%s\n' 'FROM fides:ci' 'USER root' \
+            'RUN apt-get update && apt-get install -y --no-install-recommends tesseract-ocr=5.5.0-1+b1 libtesseract5=5.5.0-1+b1' \
+            'USER fides' > Dockerfile.both
+          docker build -q -t fides:both -f Dockerfile.both .
 
-      - name: Measure
+      - name: Compare
         shell: bash
         run: |
           docker run --rm -v "$PWD/data:/workspace/data:ro" -v "$PWD/.github/experiment:/x:ro" -e FIDES_ARES__ENABLED=false \
-            fides:ci python /x/summary.py ${{ matrix.shard }} 4 > /tmp/s.txt 2> /tmp/err.txt || tail -5 /tmp/err.txt >> /tmp/s.txt
+            fides:both python /x/compare.py ${{ matrix.shard }} 8 > /tmp/s.txt 2> /tmp/err.txt || tail -5 /tmp/err.txt >> /tmp/s.txt
           split -C 3800 -d /tmp/s.txt /tmp/part.
-          for p in /tmp/part.*; do echo "::notice title=general ${{ matrix.tesseract }} ${{ matrix.shard }} ${p##*.}::$(sed -z -e 's/%/%25/g' -e 's/\n/%0A/g' "$p")"; done
-
-  audio:
-    name: audio 5.5.0
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-      - name: The liabilities page of AUDIO PARTNER
-        shell: bash
-        run: |
-          git fetch -q --depth 1 origin main && git show FETCH_HEAD:Dockerfile > Dockerfile
-          docker build -q -t fides:ci .
-          mkdir -p /tmp/out && chmod 777 /tmp/out
-          run() { docker run --rm -v "$PWD/data:/workspace/data:ro" -v "$PWD/.github/experiment:/x:ro" -v /tmp/out:/tmp/out fides:ci "$@"; }
-          run python -m src.pipeline data/raw/27114147_2024_statement.pdf --skip-report --out /tmp/out
-          run python /x/audio.py /tmp/out/27114147_2024_statement.result.json 8 > /tmp/a.txt 2> /tmp/err.txt || tail -5 /tmp/err.txt >> /tmp/a.txt
-          split -C 3800 -d /tmp/a.txt /tmp/part.
-          for p in /tmp/part.*; do echo "::notice title=audio ${p##*.}::$(sed -z -e 's/%/%25/g' -e 's/\n/%0A/g' "$p")"; done
+          for p in /tmp/part.*; do echo "::notice title=compare ${{ matrix.shard }} ${p##*.}::$(sed -z -e 's/%/%25/g' -e 's/\n/%0A/g' "$p")"; done

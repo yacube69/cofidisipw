@@ -209,6 +209,10 @@ def test_ocr_noise_around_the_label_does_not_lower_the_match():
         assert best.key == key and best.score >= 86, (label, best)
     # a note reference in an annual report stays: it is not noise
     assert clean_label("Dlouhodobý hmotný majetek, netto 3") == "Dlouhodobý hmotný majetek, netto 3"
+    # a formula inside a formula, also when OCR read a parenthesis for a digit (27114147_2024 in the image, CIPW-64)
+    assert clean_label("Krátkodobé závazky (č124+4(127 až 133))") == "Krátkodobé závazky"
+    assert clean_label("Krátkodobé závazky ((ř. 124 + 127) až 133)") == "Krátkodobé závazky"
+    assert clean_label("Pohledávky (netto)") == "Pohledávky (netto)"  # a parenthesis that is part of the name
 
 
 def test_only_a_real_continuation_joins_the_label_above():
