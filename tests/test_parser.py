@@ -218,6 +218,19 @@ def test_ocr_noise_around_the_label_does_not_lower_the_match():
     assert clean_label("Pohledávky (netto)") == "Pohledávky (netto)"  # a parenthesis that is part of the name
 
 
+def test_the_end_of_a_word_before_the_label_is_ignored():
+    """A vertical or wrapped text beside the table leaves a piece of a word in front of the label (CIPW-64)."""
+    income = load_dictionary().for_statement("income_statement", None)
+    for label in ("klné Výsledek hospodaření za účetní období (+/-)", "ze* Výsledek hospodaření za účetní období (+/-)",
+                  "jektění Výsledek hospodaření za účetní období (+ /"):  # fmt: skip
+        best = identify(_line(label, row="55"), income)[0]
+        assert best.key == "profit_for_period" and best.score >= 86, (label, best)
+    assert clean_label("z toho Pohledávky za společníky") == "z toho Pohledávky za společníky"  # a sub-line
+    assert clean_label("dlouhodobý hmotný majetek") == "dlouhodobý hmotný majetek"  # the rest of a wrapped label
+    # a wrapped label's second half is still one: no capital follows
+    assert continues(_line("nedokončený dlouhodobý hmotný majetek"), _line("Poskytnuté zálohy a"))
+
+
 def test_a_table_ruling_is_not_a_code():
     """OCR reads the rulings of a table as "|": before a code it says nothing, and alone it is no "I." (CIPW-64)."""
     columns = [Column("current", 400, 450, 5), Column("prior", 500, 550, 5)]

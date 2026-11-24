@@ -124,6 +124,11 @@ def main(argv: list[str] | None = None) -> int:
                 f"re-read: {rereads['cells']} cells, {rereads['changes']} corrected, failed checks "
                 f"{rereads['failed_before']} -> {rereads['failed_after']}, {rereads['seconds']:.0f} s"
             )
+        for row in rows:  # what nobody would look at: always named
+            for f in row["not_right"]:
+                if f["outcome"] == "wrong":
+                    print(f"silent error: {row['file']} p{f['page']} {f['key']}.{f['period']}: expected "
+                          f"{f['expected']:,.0f}, got {f['actual']:,.0f} (raw {f['raw']!r})")  # fmt: skip
         if args.min_accuracy is not None and acc < args.min_accuracy:
             print(f"FAILED: accuracy {acc:.2%} is below {args.min_accuracy:.2%}")
             failed = True

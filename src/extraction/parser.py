@@ -207,6 +207,9 @@ _UPPER = "A-ZÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ"
 # noise OCR puts in front of the označení: punctuation and pieces of rulings ("! D.", ": cI", "„Daň"), or a lone
 # small letter before a capital ("i C.l1.2.", "j C.JI.4.")
 _HEAD_NOISE = re.compile(rf"^(?:[^\w*]+|[a-z]\s+(?=[{_UPPER}]))+")
+# the end of a word next to the table (a wrapped or vertical text) before a capitalised name: "klné Výsledek
+# hospodaření", "ze* Výsledek". One word only: "z toho Pohledávky" is a name of its own.
+_LEAD_FRAGMENT = re.compile(rf"^[a-záčďéěíňóřšťúůýž]{{2,8}}[^\w\s]*\s+(?:[^\w\s]+\s*)*(?=[{_UPPER}])")
 # an označení OCR read without its dots, before a capitalised name: "cI Zásoby", "CH Pohledávky", "RIr Dlouhodobý",
 # also with an accent: "Bí — Dlouhodobý" (B.I.)
 _SHORT_CODE = re.compile(rf"^[\w|]{{1,3}}\.?\s+(?:[^\w\s]+\s+)*(?=[{_UPPER}])")
@@ -247,6 +250,7 @@ def clean_label(label: str) -> str:
     code = lead_code(text)
     text = _HEAD_NOISE.sub("", text[len(code) :] if code else text)
     text = _HEAD_NOISE.sub("", _SHORT_CODE.sub("", text))
+    text = _LEAD_FRAGMENT.sub("", text)
     words = _without_formulas(text).split()
     while len(words) > 1 and _noise(words[-1]):
         words.pop()
