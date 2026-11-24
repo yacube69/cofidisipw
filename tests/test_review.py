@@ -1,5 +1,6 @@
 """The accounting checks decide which values need review and restore lost minus signs (src/validation/review.py)."""
 
+from src.schema import LineItem, Value
 from src.validation.review import validate_and_review
 from tests.test_checks import load
 
@@ -31,6 +32,20 @@ def test_a_lost_minus_is_restored_when_the_checks_pass_with_it():
     report, notes = validate_and_review(fs)
     assert value.value == -166_000 and report.passed
     assert notes == ["profit_before_tax: sign restored: printed '+166', the accounting checks pass with -166,000"]
+
+
+def test_a_part_at_most_the_whole_confirms_nothing():
+    """27587908_2025 in the image: a printed 0 read as "1)". The sum of the section passes within the rounding, and
+    "trade receivables ≤ long-term receivables" passes for any number, so the value stays flagged (CIPW-64)."""
+    fs = load("27587908_2025")
+    fs.balance_sheet["trade_receivables_long_term"] = LineItem(
+        key="trade_receivables_long_term", prior=Value(value=0.0, raw="0", page=15, source="ocr")
+    )
+    value = fs.balance_sheet["receivables_long_term"].prior
+    value.value, value.raw, value.source, value.needs_review = 1_000.0, "1)", "ocr", True
+    report, _ = validate_and_review(fs)
+    assert report.passed  # nothing doubts it
+    assert value.needs_review and value.confirmed_by is None  # and nothing proves it
 
 
 def test_a_correction_takes_the_minus_of_the_others():

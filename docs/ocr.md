@@ -92,27 +92,44 @@ Settings (`config/fides.yaml`, `performance`): `ocr_workers` (0 = one per CPU co
 
 ## Versions: the Docker image is the reference (CIPW-64)
 
-The same scan can be read a little differently on another machine, with other versions of the programs that read it. Measured on 24 Nov 2026 with the same code, models and ground truth (15 files, 1 379 values), each machine with an empty cache:
+The same scan is read a little differently by another version of Tesseract. **Cofidis runs the image, so only the image's numbers are quoted** (report, presentation, CIPW-19). Today, on the ground truth (15 files, 1 379 values, 24 Nov 2026): **96.2 % correct, 1 wrong and not flagged (silent error), 13 wrong but flagged for review, 39 not found.**
 
-| | Docker image | a developer's computer |
+How it got there (the same ground truth, each time in the image, the last column on a developer's computer with Tesseract 5.4.0 for Windows):
+
+| | Tesseract 5.5.0, parser before | 5.5.0, parser now | **5.5.4, parser now** | developer's computer before |
+| --- | --- | --- | --- | --- |
+| values correct | 95.1 % | 95.7 % | **96.2 %** | 96.1 % |
+| silent errors | 4 | 1 | **1** | 3 |
+| wrong but flagged | 12 | 11 | **13** | 12 |
+| not found | 51 | 47 | **39** | 39 |
+
+**What makes the difference is the version of Tesseract** (measured in the image, with nothing else changed):
+- Tesseract 5.5.0 built from its source gave the same counts for every file as Debian's package, so the compiler is not the reason; 5.5.4 built the same way gave 95.9 % with the parser of that day.
+- 5.3.0 (Debian 12) gave 86.9 %: it read the pages it found like 5.5.0, but the page locator missed two statements. 5.4.0 from its source crashed in the image and was not measured.
+- The libraries are not the reason: OpenCV 5.0.0.93, PyMuPDF 2.0, and both with Pillow 12.3.0 gave the same counts for every file as the image's own versions.
+
+Many of the values that are not found are printed zeros (all 6 that 5.5.0 missed on `47114983_2024`).
+
+**5.5.4 or Debian's 5.5.0?** On the 48 scans without ground truth, where nothing was tuned, the two are about equal (same parser):
+
+| 48 scans without ground truth | 5.5.0 | 5.5.4 |
 | --- | --- | --- |
-| Tesseract | 5.5.0 (Debian 13) | 5.4.0.20240606 (Windows) |
-| OpenCV, PyMuPDF, Pillow | 5.1.0.95, 2.1, 13.0.0 | 5.0.0.93, 2.0, 12.3.0 |
-| **values correct** | **95.1 %** | 96.1 % |
-| wrong and not flagged (silent errors) | 4 | 3 |
-| wrong but flagged for review | 12 | 12 |
-| not found | 51 | 39 |
+| values read | 5 439 | 5 434 |
+| values to review | 1 128 | 1 086 |
+| accounting checks failed | 309 of 1 998 | 298 of 1 999 |
+| models with a score | 59 | 55 |
 
-**Which difference matters:** not the libraries. The same measurement in the image with OpenCV 5.0.0.93, with PyMuPDF 2.0, and with both and Pillow 12.3.0 (the developer's versions) gave the same counts for every file as the image's own versions. What is left is the Tesseract program (5.5.0 against 5.4.0, each built with its own Leptonica and compiler) and the rest of the platform (Windows, Python 3.14); which of them it is was not measured.
+The four scores 5.5.4 does not give are two companies whose inputs fail the checks (one had IN05 23.3 and Altman Z′ 73.1, which is not a real score). 5.5.4 is better on the ground truth and fixes the 14 CVEs the Debian tracker lists as open for 5.5.0 (24 Nov 2026). By their titles most need a manipulated model file, and Fides uses its own models, so this was not urgent.
 
-**Cofidis runs the image, so only the image's numbers are quoted** (report, presentation, CIPW-19). Three CI runs on different processors (AMD EPYC 7763 and 9V74, Intel Xeon 6973P-C) gave identical counts for every file.
+Four CI runs on different processors (AMD EPYC 7763 and 9V74, Intel Xeon 6973P-C) gave identical counts for every file with the same versions (5.5.0).
 
 **What is fixed**
 
 | Part | Where | Today |
 | --- | --- | --- |
 | Debian, Python | `Dockerfile`: `FROM python:…@sha256:…` | Debian 13 (trixie), Python 3.12.16 |
-| Tesseract, Leptonica | `Dockerfile`: `apt-get install tesseract-ocr=…` | 5.5.0-1+b1, 1.84.1-4 |
+| Tesseract | `Dockerfile`: the release and its commit (`TESSERACT_VERSION`, `TESSERACT_COMMIT`), built from source | 5.5.4 |
+| Leptonica | `Dockerfile`: `libleptonica6=…`, `libleptonica-dev=…` | 1.84.1-4 |
 | OCR models | `models/tessdata` in Git | official `tessdata` (ces, eng) |
 | Python packages, also the ones the others need | `requirements.lock` (`==`) | 60 packages |
 | Web app | `Dockerfile`: `FROM node:…@sha256:…`, `web/package-lock.json` | Node 22.23.5 |
@@ -123,7 +140,7 @@ The same scan can be read a little differently on another machine, with other ve
 
 **Measure in the image**
 
-- **In CI:** every push measures the ground truth in the image (`docker.yml`, *Extraction accuracy in the image*). The table is a notice on the run's page, the details are in the artifact `image-evaluation` (`evaluation.json`: every value that is not right). Below 95 % or above 4 silent errors the run fails and nothing is published; raise the thresholds when the extraction gets better.
+- **In CI:** every push measures the ground truth in the image (`docker.yml`, *Extraction accuracy in the image*). The table is a notice on the run's page, the details are in the artifact `image-evaluation` (`evaluation.json`: every value that is not right). Below 96 % or above 1 silent error the run fails and nothing is published; raise the thresholds when the extraction gets better.
 - **On your computer with Docker** (`docs/run.md`):
 
   ```bash
@@ -139,7 +156,8 @@ The cache of read pages (`outputs/cache/pagewords`) belongs to the versions that
 
 1. On a branch, change the version where it is fixed:
    - *Base image:* `docker buildx imagetools inspect python:3.12-slim-trixie` prints the current digest; put it and the full version (`3.12.16-slim-trixie`) into `FROM`.
-   - *Tesseract:* the version on [packages.debian.org](https://packages.debian.org/trixie/tesseract-ocr). When Debian replaces a fixed version, the build stops with "Version … was not found".
+   - *Tesseract:* a release on [GitHub](https://github.com/tesseract-ocr/tesseract/releases) and its commit: `git ls-remote --tags https://github.com/tesseract-ocr/tesseract "5.5.4^{}"`.
+   - *Leptonica:* the version on [packages.debian.org](https://packages.debian.org/trixie/libleptonica6), the same for both packages. When Debian replaces a fixed version, the build stops with "Version … was not found".
    - *One Python package:* its line in `requirements.lock`.
    - *All Python packages:* `docker run --rm -v "$PWD:/w" -w /w python:3.12.16-slim-trixie sh -c "pip install -q -r requirements.txt && python scripts/versions.py --freeze"` prints the new list. Without Docker: let the `Dockerfile` install `requirements.txt` for one push; the run stops at the comparison and its notice *Python packages in the image* is the new list.
 2. Push. CI measures the accuracy with the new versions.

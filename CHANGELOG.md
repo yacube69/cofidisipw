@@ -8,10 +8,13 @@ What changed for the people who use Fides, one section per version. The version 
 
 - **One set of rating rules** (R1 to R9, `src/report/rating.py`, CIPW-16) decides the overall risk of the app, the PDF and the AI report. The rules work over every bankruptcy model, the reasoning is in Czech or English, and 1 red or 3 amber ratios give at least medium risk (R9). A company without an income statement gets a partial rating from the balance sheet (R7, R8).
 
+- **Scans are read better in the image:** 96.2 % of the ground truth values are right (95.1 % before), 1 wrong value is not flagged (4 before). Tesseract 5.5.4 replaces 5.5.0; the parser copes with formulas inside formulas, rulings read as codes and pieces of words before a label (CIPW-64).
+- **A value is confirmed only by a check that determines it.** "A part is at most the whole" no longer clears the review flag, so a few more values are to be reviewed.
+
 ### Delivery
 
 - **The versions in the image are fixed** (base images, Tesseract, every Python package in `requirements.lock`), so a build reads the same as the one before. They change only on purpose (`docs/ocr.md`, Versions).
-- **The accuracy is measured in the image** on every push; below 95 % or above 4 silent errors nothing is published. `docker compose run --rm fides python scripts/evaluate_extraction.py` measures it on your computer.
+- **The accuracy is measured in the image** on every push; below 96 % or above 1 silent error nothing is published. `docker compose run --rm fides python scripts/evaluate_extraction.py` measures it on your computer.
 - **A Windows path in `TESSERACT_CMD`** in `.env` no longer breaks OCR in the container.
 - **The app in Docker runs without root rights,** as the user `fides` (uid 10001), who may write only `outputs/`. On Linux a mounted `./outputs` must belong to that user, or set `FIDES_UID` / `FIDES_GID` in `.env` (`docs/run.md`). A folder Fides cannot write gives a clear message at start.
 - **`docker-compose.yml` runs a release** (`0.3.1`), not the latest build; `docker compose up --build` builds the code you have.

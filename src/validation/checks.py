@@ -96,6 +96,8 @@ PART_OF_CHECKS: list[tuple[str, str, str]] = [
     ("Trade receivables C.II.1.1 ≤ long-term receivables C.II.1", "trade_receivables_long_term",
      "receivables_long_term"),
 ]  # fmt: skip
+# they pass for many numbers, so they can doubt a value but not confirm it (src/validation/review.py)
+ONE_SIDED_CHECKS = {name for name, _, _ in PART_OF_CHECKS}
 
 # Some software prints the costs negative (Osobní náklady -1 230 126): then the printed lines simply add up to the
 # total. For these checks a plain sum of the printed parts is accepted as well.

@@ -114,7 +114,7 @@ jobs:
           status=0
           docker run --rm -v "$PWD/data:/workspace/data:ro" -v /tmp/evaluation:/tmp/evaluation fides:ci \
             python scripts/evaluate_extraction.py --json /tmp/evaluation/evaluation.json \
-              --min-accuracy 0.95 --max-silent-errors 4 | tee /tmp/evaluation/evaluation.txt || status=$?
+              --min-accuracy 0.96 --max-silent-errors 1 | tee /tmp/evaluation/evaluation.txt || status=$?
           echo "::notice title=Extraction accuracy in the image::$(sed -z -e 's/%/%25/g' -e 's/\n/%0A/g' /tmp/evaluation/evaluation.txt)"
           exit $status
 

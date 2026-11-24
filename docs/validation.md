@@ -28,7 +28,7 @@
 | Financial sub-lines | IV.1 + IV.2 = IV, V.1 + V.2 = V, VI.1 + VI.2 = VI, J.1 + J.2 = J |
 | Long-term liabilities | C.I.1 + … + C.I.9 = C.I: covers long-term bank loans and trade payables |
 | Short-term liabilities | C.II.1 + … + C.II.8 = C.II: covers short-term bank loans and trade payables |
-| Trade receivables | C.II.1.1 ≤ C.II.1 and C.II.2.1 ≤ C.II.2 (a part of a section cannot exceed it) |
+| Trade receivables | C.II.1.1 ≤ C.II.1 and C.II.2.1 ≤ C.II.2 (a part of a section cannot exceed it). It passes for many numbers, so it can doubt a value but never confirms one (CIPW-64) |
 
 **Warnings**: worth a look, not necessarily wrong: profit after tax = profit for the period (unless there is a line M.), negative values where none are expected, year-over-year change above 500 %, and every value the parser flagged ("Value needs review").
 

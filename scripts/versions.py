@@ -29,7 +29,7 @@ from src.version import tesseract_version  # noqa: E402
 
 # rendering, cleaning and OCR of a page, and the matching of its labels
 LIBRARIES = ("pymupdf", "opencv-python-headless", "numpy", "pillow", "pytesseract", "pdfplumber", "rapidfuzz")
-DEBIAN = ("tesseract-ocr", "libtesseract5", "libleptonica6", "tesseract-ocr-ces", "tesseract-ocr-eng")
+DEBIAN = ("tesseract-ocr", "libtesseract5", "libleptonica6")  # the image builds Tesseract itself: only Leptonica
 NOT_LOCKED = {"pip", "setuptools", "wheel"}  # the installer itself
 
 

@@ -2,6 +2,15 @@
 
 Log of project decisions. Newest first. Format: date, decision, reason.
 
+## 2026-11-24 — Tesseract 5.5.4 in the image, and what the two Tesseracts showed about the parser (CIPW-64)
+
+- **Tesseract 5.5.4, built from the source of the release** (its commit is checked), replaces Debian's 5.5.0. On the ground truth in the image 95.7 % → 96.2 % with the same parser; on 48 scans without ground truth about equal (5 434 and 5 439 values, 298 and 309 failed checks, 55 and 59 models with a score). It fixes the 14 CVEs Debian lists as open for 5.5.0. The price: we follow its releases ourselves, and a build without a cache takes a few minutes longer.
+- **Why AUDIO PARTNER 2024 had no rating in the image:** Tesseract 5.5.0 read a digit of a formula as a parenthesis, "(č124+4(127 až 133))", and the parser removed only the inner formula, so the label no longer matched. Formulas are now removed from the inside out. The row is found with either Tesseract.
+- **A ruling read as "|" is not a code,** and **row number and code alone no longer overrule a readable label:** together they had made AKTIVA CELKEM of one statement the intangible assets.
+- **One-sided checks confirm nothing:** "trade receivables ≤ long-term receivables" passes for many numbers, but cleared the review flag as if it proved the value. This hid a misread value (a silent error).
+- **The minus of a correction:** both signs of Korekce pass the net check, so a lost minus was silent. A correction that lowers its line takes the minus the others of the statement have; a statement that prints them positive, or a correction that raises its line, is left as printed.
+- **An earlier note corrected:** the entry below said the Tesseract build was the likely reason but not measured. It is measured now: the version is the reason, not the build.
+
 ## 2026-11-24 — The versions in the Docker image are fixed and the accuracy is measured in it (CIPW-64)
 
 - **Fixed versions:** the base images by digest, Tesseract and Leptonica by the version of their Debian packages, the Python packages in `requirements.lock`. Before, every build took the newest ones, so the image could change without a change of ours and read scans differently from the computers where we measured.

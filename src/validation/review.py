@@ -9,7 +9,8 @@ at. `validate_and_review` runs the checks and then
    where both signs pass the check, the minus the other corrections of the statement have (CIPW-64);
 2. flags every value of a failed check for review;
 3. clears the review flag of a value that only passing checks involve and one of them adds up exactly
-   (`Value.confirmed_by` names it). Sums may differ by ±1 for rounding, but then a last digit read one off would
+   (`Value.confirmed_by` names it). A check of the kind "a part is at most the whole" passes for many numbers, so it
+   confirms none of them (CIPW-64). Sums may differ by ±1 for rounding, but then a last digit read one off would
    pass too, so a rounded pass confirms nothing.
 
 A value a person confirmed or corrected in the app (`source == "manual"`, CIPW-42) is left as it is: its sign is
@@ -21,7 +22,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 
 from src.schema import FinancialStatements, Period, Value
-from src.validation.checks import validate
+from src.validation.checks import ONE_SIDED_CHECKS, validate
 from src.validation.models import CheckResult, ValidationReport
 
 # lines that can be negative, so a lost minus is possible: results ("(+/-)" in the form) and equity
@@ -130,7 +131,7 @@ def review_by_checks(fs: FinancialStatements, report: ValidationReport) -> None:
             for period, _ in _values(fs, key, periods_of(check)):
                 if not check.passed:
                     failed.add((key, period))
-                elif abs(check.difference or 0) < 0.5:
+                elif check.name not in ONE_SIDED_CHECKS and abs(check.difference or 0) < 0.5:
                     confirmed.setdefault((key, period), check.name)
     for (key, period), name in confirmed.items():
         if (key, period) not in failed:
