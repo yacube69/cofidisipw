@@ -1,0 +1,84 @@
+# Temporary (CIPW-64): which Tesseract reads the ground truth best in our image, and which lines it does not find.
+name: Experiment CIPW-64
+
+on:
+  push:
+    branches: ["CIPW-64-reading"]
+
+permissions:
+  contents: read
+
+jobs:
+  tesseract:
+    name: ${{ matrix.variant }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: ["debian12-5.3.0", "source-5.4.0", "source-5.5.0", "source-5.5.4"]
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build the image of the repository
+        run: docker build -q -t fides:ci .
+
+      - name: Build the variant
+        shell: bash
+        run: |
+          v="${{ matrix.variant }}"
+          if [ "$v" = "debian12-5.3.0" ]; then
+            sed -e 's#^FROM python:.*#FROM python:3.12-slim-bookworm#' -e 's#=5.5.0-1+b1##' -e 's#=1:4.1.0-2##' \
+                -e '/libleptonica6=/d' Dockerfile > Dockerfile.variant
+          else
+            version="${v#source-}"
+            {
+              grep '^FROM python:' Dockerfile | sed 's/$/ AS build/'
+              echo 'RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl automake libtool pkg-config g++ make libleptonica-dev'
+              echo "RUN curl -fsSL https://github.com/tesseract-ocr/tesseract/archive/refs/tags/${version}.tar.gz | tar xz && cd tesseract-${version} && ./autogen.sh && ./configure --prefix=/opt/tess --disable-doc --disable-graphics && make -j4 && make install"
+              echo 'FROM fides:ci'
+              echo 'COPY --from=build /opt/tess /opt/tess'
+              echo 'ENV PATH=/opt/tess/bin:/usr/local/bin:/usr/bin:/bin LD_LIBRARY_PATH=/opt/tess/lib'
+            } > Dockerfile.variant
+          fi
+          cat Dockerfile.variant
+          docker build -q -t fides:variant -f Dockerfile.variant .
+          docker run --rm fides:variant tesseract --version
+
+      - name: Measure
+        shell: bash
+        run: |
+          mkdir -p /tmp/out && chmod 777 /tmp/out
+          run() { docker run --rm -v "$PWD/data:/workspace/data:ro" -v "$PWD/.github/experiment:/x:ro" -v /tmp/out:/tmp/out fides:variant "$@"; }
+          run python scripts/evaluate_extraction.py > /tmp/eval.txt 2> /tmp/err.txt || tail -5 /tmp/err.txt >> /tmp/eval.txt
+          run python -m src.pipeline data/raw/27114147_2024_statement.pdf --skip-report --out /tmp/out > /tmp/audio.txt 2>&1 || tail -5 /tmp/audio.txt >> /tmp/eval.txt
+          run python /x/lines.py --values /tmp/out >> /tmp/eval.txt 2>&1 || true
+          echo "::notice title=${{ matrix.variant }}::$(sed -z -e 's/%/%25/g' -e 's/\n/%0A/g' /tmp/eval.txt)"
+
+  lines:
+    name: lines the image does not find
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build the image of the repository
+        run: docker build -q -t fides:ci .
+
+      - name: Missing and wrong values
+        shell: bash
+        run: |
+          for f in 47114983_2024 28437098_2022 26915758_2024 28297580_2025 60707968_2024; do
+            docker run --rm -v "$PWD/data:/workspace/data:ro" -v "$PWD/.github/experiment:/x:ro" fides:ci \
+              python /x/lines.py "$f" > "/tmp/$f.txt" 2> /tmp/err.txt || tail -5 /tmp/err.txt >> "/tmp/$f.txt"
+            split -C 3800 -d "/tmp/$f.txt" "/tmp/part_$f."
+            for p in /tmp/part_$f.*; do echo "::notice title=lines $f ${p##*.}::$(sed -z -e 's/%/%25/g' -e 's/\n/%0A/g' "$p")"; done
+          done
+
+      - name: AUDIO PARTNER, liabilities pages
+        shell: bash
+        run: |
+          docker run --rm -v "$PWD/data:/workspace/data:ro" -v "$PWD/.github/experiment:/x:ro" fides:ci \
+            python /x/lines.py --pdf data/raw/27114147_2024_statement.pdf 7 8 > /tmp/audio.txt 2> /tmp/err.txt || tail -5 /tmp/err.txt >> /tmp/audio.txt
+          split -C 3800 -d /tmp/audio.txt /tmp/part_audio.
+          for p in /tmp/part_audio.*; do echo "::notice title=lines AUDIO PARTNER ${p##*.}::$(sed -z -e 's/%/%25/g' -e 's/\n/%0A/g' "$p")"; done
