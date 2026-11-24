@@ -20,6 +20,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal
@@ -274,8 +275,11 @@ class Settings(BaseSettings):
         """Point pytesseract (and Tesseract's data lookup) at the configured binary and language data."""
         import pytesseract
 
-        if self.tesseract.cmd:
-            pytesseract.pytesseract.tesseract_cmd = self.tesseract.cmd
+        # a path of another computer (a Windows path in the .env that docker compose passes to the container) is
+        # ignored when this one has its own Tesseract on PATH
+        cmd = self.tesseract.cmd
+        if cmd and (shutil.which(cmd) or not shutil.which("tesseract")):
+            pytesseract.pytesseract.tesseract_cmd = cmd
         if self.tesseract.tessdata_prefix:
             os.environ["TESSDATA_PREFIX"] = self.tesseract.tessdata_prefix
         if self.ocr.tessdata:

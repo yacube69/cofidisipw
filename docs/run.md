@@ -48,6 +48,14 @@ docker compose run --rm fides python -m src.pipeline data/raw/26161516_2025_stat
 docker compose run --rm fides python -m src.pipeline data/raw/ --out outputs/
 ```
 
+**The accuracy of what Cofidis runs** is measured in the same image, not on your computer (`docs/ocr.md`, Versions):
+
+```bash
+docker compose build                                                      # the code you have, not the release
+docker compose run --rm fides python scripts/evaluate_extraction.py
+docker compose run --rm fides python scripts/versions.py                  # what read the pages
+```
+
 **No root rights.** The app runs in the container as the user `fides` (uid 10001), who may write only `outputs/`.
 - Docker Desktop (Windows, macOS) needs nothing more.
 - On Linux, a mounted `./outputs` must be writable for that user. Either set `FIDES_UID` and `FIDES_GID` in `.env` to the owner of the folder (`id -u`, `id -g`), or run `sudo chown -R 10001:10001 outputs`.

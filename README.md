@@ -36,7 +36,7 @@ tests/
 | macOS | `brew install tesseract` |
 | Windows | [UB Mannheim installer](https://github.com/UB-Mannheim/tesseract/wiki) (or `winget install UB-Mannheim.TesseractOCR`) |
 
-The Czech model ships with Fides in `models/tessdata` (`ocr.tessdata` in `config/fides.yaml`), so a PDF is read the same on every machine and no language data has to be installed.
+The Czech model ships with Fides in `models/tessdata` (`ocr.tessdata` in `config/fides.yaml`), so every machine uses the same model and no language data has to be installed. Another version of the Tesseract program can still read a page differently: quote accuracy from the Docker image only ([docs/ocr.md](docs/ocr.md), Versions).
 
 Windows: if `tesseract` is not on `PATH`, set `TESSERACT_CMD=C:\Program Files\Tesseract-OCR\tesseract.exe` in `.env`.
 
@@ -76,7 +76,7 @@ All of them should end with `OK` / pass.
 | Workflow | Runs on | What it does |
 | --- | --- | --- |
 | `ci.yml` | every push to any branch, PRs from forks | installs Tesseract with Czech data, `ruff check`, `pytest` on Python 3.11 and 3.12, uploads the JUnit report; web app typecheck, `vitest` and build |
-| `docker.yml` | every push, `v*` tags | builds the image, checks that it runs without root rights, runs the OCR smoke test, a pipeline run and the web app inside it; on `main` and tags publishes `ghcr.io/yacube69/cofidisipw` (`main`, `sha-…`, version tags); on a tag also adds `fides-<version>.tar.gz` (`docker save`) and `docker-compose.yml` to the release |
+| `docker.yml` | every push, `v*` tags | builds the image, checks that it runs without root rights, runs the OCR smoke test, a pipeline run, the web app, three companies end to end and the extraction accuracy on the ground truth inside it (the numbers are notices of the run and the artifact `image-evaluation`); on `main` and tags publishes `ghcr.io/yacube69/cofidisipw` (`main`, `sha-…`, version tags); on a tag also adds `fides-<version>.tar.gz` (`docker save`) and `docker-compose.yml` to the release |
 | `release.yml` | `v*` tags | creates a GitHub release with the version's section of `CHANGELOG.md` and notes generated from merged PRs |
 
 Tests never call the paid LLM API: `tests/conftest.py` empties the key and CI runs with empty `MISTRAL_API_KEY` and `ANTHROPIC_API_KEY`; LLM calls must be mocked (`tests/test_llm.py`).
