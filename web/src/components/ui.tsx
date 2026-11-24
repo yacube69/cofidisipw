@@ -20,25 +20,6 @@ export function Status({ tone, children }: { tone: Tone; children: ReactNode }) 
   );
 }
 
-export function Badge({ tone, children, icon }: { tone: Tone; children: ReactNode; icon?: boolean }) {
-  const Icon = ICONS[tone];
-  return (
-    <span className={`badge ${tone}`}>
-      {icon && <Icon aria-hidden="true" />}
-      {children}
-    </span>
-  );
-}
-
-export function MockBadge() {
-  return (
-    <span className="badge neutral" title="This step is not implemented yet: the values come from the mock data">
-      <FlaskConical aria-hidden="true" />
-      Mock data
-    </span>
-  );
-}
-
 export function MockBanner({ what }: { what: string }) {
   return (
     <div className="banner mock" role="note">

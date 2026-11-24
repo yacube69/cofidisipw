@@ -4,147 +4,400 @@ import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 
-// The saved sample result as the API serves it (src/api.py _view): without page_words, plus id and page sizes
+// The saved sample result as the API serves it (src/api.py _view): without page_words, plus id, page sizes and limits
 function sampleView() {
   const raw = JSON.parse(readFileSync(resolve(__dirname, "../../data/fixtures/result_26161516_2025.json"), "utf8"));
   const pageSizes = Object.fromEntries(raw.page_words.map((pw: { page: number; width: number; height: number }) => [pw.page, [pw.width, pw.height]]));
   const stubbed = raw.stages.filter((s: { status: string }) => s.status === "stub").map((s: { stage: string }) => s.stage);
   delete raw.page_words;
-  return { ...raw, id: "mondi-2025", page_sizes: pageSizes, stubbed_stages: stubbed };
+  return {
+    ...raw, id: "mondi-2025", sample: true, page_sizes: pageSizes, stubbed_stages: stubbed,
+    limits: {
+      models: { in05: { distress: 0.9, safe: 1.6, higher_is_safer: true }, altman_z_prime: { distress: 1.23, safe: 2.9, higher_is_safer: true } },
+      ratios: { current_ratio: { rule: "range", limits: [1.5, 2.5, 1] }, debt_ratio: { rule: "lower", limits: [60, 80] } },
+    },
+  };
 }
 
+const summary = {
+  company: "Mondi Štětí a.s.", ico: "26161516", industry: "Výroba papíru a lepenky", period_end: "2025-12-31", scope: "full",
+  consolidation: "individual", source: "ocr", rating: "high", report_source: "rules",
+  models: [
+    { key: "in05", name: "IN05 (Neumaierová & Neumaier)", score: 0.5501, zone: "distress", flag: "unreliable", distress: 0.9, safe: 1.6, higher_is_safer: true },
+    { key: "altman_z_prime", name: "Altman Z′ (private companies)", score: 0.6096, zone: "distress", flag: "unreliable", distress: 1.23, safe: 2.9, higher_is_safer: true },
+  ],
+  values: 136, to_verify: 20, verified_by_hand: 0, checks: 56, failed: 6, error: null,
+};
+const clean = { ...summary, company: "Iveco Czech Republic, a. s.", ico: "48171131", rating: "medium", to_verify: 0, failed: 0 };
+const samples = [
+  { id: "mondi-2025", label: "Mondi", file: "26161516_2025_statement.pdf", summary },
+  { id: "iveco-2025", label: "Iveco", file: "48171131_2025_statement.pdf", summary: clean },
+];
 const dictionary = [
   { key: "total_assets", statement: "balance_sheet", side: "assets", code: "", label: "AKTIVA CELKEM", en: "Total assets" },
+  { key: "current_assets", statement: "balance_sheet", side: "assets", code: "C.", label: "Oběžná aktiva", en: "Current assets" },
+  { key: "cash", statement: "balance_sheet", side: "assets", code: "C.IV.", label: "Peněžní prostředky", en: "Cash" },
 ];
+const cashCheck = {
+  name: "Net = gross − adjustment (cash)", period: "current", passed: false, severity: "error", expected: 201_565_000, actual: 20_186_000,
+  difference: -181_379_000, fields: ["cash"], message: "", relation: "=",
+  terms: [
+    { key: "cash", period: "gross", sign: 1, side: "left" },
+    { key: "cash", period: "adjustment", sign: 1, side: "left" },
+    { key: "cash", period: "current", sign: 1, side: "right" },
+  ],
+};
+const cashTask = {
+  id: "cash", kind: "check", check: cashCheck, values: cashCheck.terms.map((t) => ({ key: t.key, period: t.period })),
+  suggestion: { key: "cash", period: "gross", value: 20_186_000, solves: 1, derived: true },
+};
+
+const ok = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+type Handler = (url: string, init?: RequestInit) => unknown;
+
+/** The API: `over` answers first; undefined falls through to the usual answers. */
+function serve(over: Handler = () => undefined) {
+  const calls: { method: string; url: string; body: unknown }[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    const body = typeof init?.body === "string" ? JSON.parse(init.body) : init?.body;
+    calls.push({ method: init?.method ?? "GET", url, body });
+    const found = over(url, init);
+    if (found instanceof Response) return found;
+    if (found !== undefined) return ok(found);
+    if (url === "/api/samples") return ok(samples);
+    if (url === "/api/dictionary") return ok(dictionary);
+    if (url === "/api/results") return ok([]);
+    if (url.endsWith("/review")) return ok([cashTask]);
+    if (url.endsWith("/trial")) return ok([cashCheck]);
+    return ok(sampleView());
+  }));
+  return calls;
+}
 
 beforeEach(() => {
   window.location.hash = "";
-  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-    const body = url === "/api/samples" ? [{ id: "mondi-2025", label: "Mondi" }]
-      : url === "/api/dictionary" ? dictionary
-      : sampleView();
-    return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
-  }));
   Element.prototype.scrollIntoView = vi.fn();
   HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) { this.open = true; };
   HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) { this.open = false; };
   window.scrollTo = vi.fn() as unknown as typeof window.scrollTo;
+  serve();
 });
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
 
-describe("App", () => {
-  it("starts on a new analysis and opens a sample from the navigation", async () => {
+const openCase = async () => {
+  window.location.hash = "#/r/mondi-2025";
+  render(<App />);
+  return screen.findByRole("heading", { level: 1, name: "Mondi Štětí a.s." });
+};
+
+describe("List of statements", () => {
+  it("lists the statements with their rating and what waits for verification, and filters them", async () => {
     render(<App />);
-    expect(await screen.findByRole("heading", { level: 1, name: "New analysis" })).toBeTruthy();
-    expect(screen.getByText("Drop a PDF or browse")).toBeTruthy();
-    const samples = await screen.findByRole("navigation", { name: "Samples" });
-    fireEvent.click(within(samples).getByRole("button", { name: "Mondi" }));
-    expect(await screen.findByRole("navigation", { name: "Steps" })).toBeTruthy();
-    expect(within(samples).getByRole("button", { name: "Mondi" }).getAttribute("aria-current")).toBe("true");
-    // back to the form, and to the result again
-    fireEvent.click(screen.getByRole("button", { name: "New analysis" }));
-    expect(await screen.findByRole("heading", { level: 1, name: "New analysis" })).toBeTruthy();
-    fireEvent.click(within(samples).getByRole("button", { name: "Mondi" }));
-    expect(await screen.findByRole("navigation", { name: "Steps" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { level: 1, name: "Statements" })).toBeTruthy();
+    const row = (await screen.findByRole("button", { name: /Mondi Štětí a\.s\./ })).closest("tr")!;
+    expect(within(row).getByText("High")).toBeTruthy();
+    expect(within(row).getByText("0,55")).toBeTruthy();
+    expect(within(row).getByText("20 to verify")).toBeTruthy();
+
+    // the first one is previewed, with the way to the case file and to the review desk
+    const preview = screen.getByRole("complementary", { name: "Selected statement" });
+    expect(within(preview).getByText("High risk")).toBeTruthy();
+    expect(within(preview).getByRole("img", { name: /IN05 0,55.*distress below 0,90/ })).toBeTruthy();
+    expect(within(preview).getByRole("link", { name: "Open case file" }).getAttribute("href")).toBe("#/r/mondi-2025");
+    expect(within(preview).getByRole("link", { name: "Verify 20 values" }).getAttribute("href")).toBe("#/r/mondi-2025/verify");
+
+    fireEvent.click(screen.getByRole("button", { name: /Ready/ }));
+    expect(screen.queryByRole("button", { name: /Mondi Štětí a\.s\./ })).toBeNull();
+    expect(within(preview).getByText("Medium risk")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /^All/ }));
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "26161516" } });
+    expect(screen.queryByRole("button", { name: /Iveco/ })).toBeNull();
+    expect(screen.getByRole("button", { name: /Mondi Štětí a\.s\./ })).toBeTruthy();
   });
 
-  it("opens the sample and renders the overview and every step", async () => {
+  it("reads several files one after another and opens a single one", async () => {
+    const answers: ((r: Response) => void)[] = [];
+    const calls = serve((url) => (url === "/api/analyse" ? new Promise((done) => answers.push(done)) : undefined) as never);
+    vi.mocked(fetch).mockImplementation((async (url: string, init?: RequestInit) => {
+      calls.push({ method: init?.method ?? "GET", url, body: init?.body });
+      if (url === "/api/analyse") return new Promise<Response>((done) => answers.push(done));
+      return ok(url === "/api/samples" ? samples : url === "/api/dictionary" ? dictionary : url === "/api/results" ? [] : sampleView());
+    }) as typeof fetch);
+    window.location.hash = "#/new";
     render(<App />);
-    fireEvent.click(within(await screen.findByRole("navigation", { name: "Samples" })).getByRole("button", { name: "Mondi" }));
-    const steps = await screen.findByRole("navigation", { name: "Steps" });
-    expect(screen.getByRole("heading", { level: 1 })).toBeTruthy();
+    await screen.findByRole("heading", { level: 1, name: "Add statements" });
+    const pdf = (name: string) => new File(["%PDF-1.7"], name, { type: "application/pdf" });
+    fireEvent.change(document.querySelector('input[type="file"]') as HTMLInputElement, { target: { files: [pdf("a.pdf"), pdf("b.pdf"), new File(["x"], "c.txt")] } });
+    expect(screen.getByText("Only the PDF files were taken")).toBeTruthy();
+    expect(screen.queryByPlaceholderText("auto")).toBeNull(); // pages belong to one file only
+    fireEvent.click(screen.getByRole("button", { name: "Read 2 files" }));
 
-    // overview: one card per step and the attention list
-    for (const title of ["Extraction", "Validation", "Ratios", "AI report"]) {
-      expect(screen.getAllByText(title).length).toBeGreaterThan(0);
-    }
-    expect(screen.getByText("Needs attention")).toBeTruthy();
+    const jobs = await screen.findByRole("list", { name: "Files being read" });
+    expect(within(jobs).getByText(/^Reading/)).toBeTruthy();
+    expect(within(jobs).getByText("Waiting for its turn")).toBeTruthy();
+    await waitFor(() => expect(answers).toHaveLength(1));
+    answers[0](ok({ detail: "The PDF could not be read" }, 422));
+    expect(await within(jobs).findByText("Not read: The PDF could not be read")).toBeTruthy();
+    await waitFor(() => expect(answers).toHaveLength(2)); // the next one goes on
+    fireEvent.click(within(jobs).getByRole("button", { name: "Dismiss a.pdf" }));
+    expect(within(jobs).queryByText("a.pdf")).toBeNull();
+  });
 
-    fireEvent.click(within(steps).getByText("Extraction"));
-    const table = await screen.findByRole("table");
-    expect(within(table).getAllByText("Total assets").length).toBeGreaterThan(0);
-    // clicking a value highlights its box on the page and shows where it came from
-    fireEvent.click(within(table).getAllByRole("row")[1]);
-    await waitFor(() => expect(document.querySelector(".vbox.selected")).not.toBeNull());
-    expect(screen.getByText("Printed text")).toBeTruthy();
+  it("sends the statement pages the user entered with the PDF and opens the case file", async () => {
+    const calls = serve();
+    window.location.hash = "#/new";
+    render(<App />);
+    await screen.findByRole("heading", { level: 1, name: "Add statements" });
+    const pdf = new File(["%PDF-1.7"], "annual-report.pdf", { type: "application/pdf" });
+    fireEvent.change(document.querySelector('input[type="file"]') as HTMLInputElement, { target: { files: [pdf] } });
+    const [balanceSheet, incomeStatement] = screen.getAllByPlaceholderText("auto");
+    fireEvent.change(balanceSheet, { target: { value: "75 a 76" } });
+    expect(screen.getByText("Page numbers or ranges, e.g. 75-76")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Read the statement" }));
+    expect(calls.some((c) => c.url === "/api/analyse")).toBe(false); // not sent
 
-    fireEvent.click(within(steps).getByText("Validation"));
-    expect(await screen.findByText("Checks passed")).toBeTruthy();
+    fireEvent.change(balanceSheet, { target: { value: "75-76" } });
+    fireEvent.change(incomeStatement, { target: { value: "77" } });
+    fireEvent.click(screen.getByRole("button", { name: "Read the statement" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Mondi Štětí a.s." })).toBeTruthy();
+    const form = calls.find((c) => c.url === "/api/analyse")!.body as FormData;
+    expect([form.get("balance_sheet_pages"), form.get("income_statement_pages")]).toEqual(["75-76", "77"]);
+  });
+});
 
-    fireEvent.click(within(steps).getByText("Ratios"));
-    expect(await screen.findByText("Liquidity")).toBeTruthy();
-    // real ratios and bankruptcy scores (CIPW-12, CIPW-13): no mock banner; Mondi 2025 is in distress in both models
-    expect(screen.queryByText(/mock data of one real company/)).toBeNull();
+describe("Case file", () => {
+  it("says the risk, whether the numbers can be relied on, and why", async () => {
+    await openCase();
+    const verdict = screen.getByRole("region", { name: "Verdict" });
+    expect(within(verdict).getByText("High risk")).toBeTruthy();
+    expect(within(verdict).getByText("Provisional")).toBeTruthy();
+    expect(within(verdict).getByText(/20 to verify\. 6 of 56 accounting checks fail/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Verify 20 values" })).toBeTruthy();
+
+    const why = screen.getByRole("region", { name: "Why" });
+    expect(within(why).getByText("Both bankruptcy models are in the distress zone")).toBeTruthy();
+    expect(within(why).getByText("Short-term liabilities exceed current assets 4,5 times")).toBeTruthy();
+    expect(within(why).getByText("The group holds 83 % of the short-term debt")).toBeTruthy();
+    expect(within(why).getByText("Profit fell by 68 %")).toBeTruthy();
+
+    // a statement opens the place its number was read from
+    fireEvent.click(within(why).getByRole("button", { name: /The group holds/ }));
+    const source = screen.getByRole("complementary", { name: "Where the number comes from" });
+    expect(within(source).getByText("16 547 077")).toBeTruthy();
+    expect(source.querySelector("img")!.getAttribute("src")).toBe("/api/results/mondi-2025/pages/21");
+    expect(source.querySelector(".source-box")).not.toBeNull();
+    expect(within(source).getByRole("link", { name: "Open in the statement" }).getAttribute("href")).toBe("#/r/mondi-2025/statement/group_payables_short_term%3Acurrent");
+  });
+
+  it("draws the models, the structure, the ratios and the way to the profit, and shows the written assessment", async () => {
+    await openCase();
+    expect(screen.getByRole("heading", { name: "Bankruptcy models" })).toBeTruthy();
     expect(screen.getByText("IN05 (Neumaierová & Neumaier)")).toBeTruthy();
-    expect(screen.getByText("Altman Z′ (private companies)")).toBeTruthy();
-    expect(screen.getAllByText("Distress zone").length).toBe(2);
-
-    fireEvent.click(within(steps).getByText("AI report"));
-    expect(await screen.findByText("Strengths")).toBeTruthy();
-    // no AI model: the rule-based assessment says so (CIPW-55); the PDF report downloads from the header (CIPW-54)
+    expect(screen.getByRole("img", { name: /Altman Z′ 0,61, 0,65 the year before/ })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Fixed assets stand partly on short-term money" })).toBeTruthy();
+    expect(screen.getByRole("img", { name: /short-term, owed to the group 16,5 bn Kč/ })).toBeTruthy();
+    expect(screen.getByRole("img", { name: /^Current ratio 0,22×, year before 0,22×, limit 1,50×/ })).toBeTruthy();
+    const bridge = screen.getByRole("region", { name: "From operating result to profit" });
+    expect(within(bridge).getByText("−798")).toBeTruthy(); // interest, million Kč
+    const checks = screen.getByRole("region", { name: "Accounting checks" });
+    expect(within(checks).getByText("Cash: gross and correction do not give the net amount")).toBeTruthy();
+    // no AI model: the rule-based assessment says so (CIPW-55), in the language of the report
     expect(screen.getByText(/Rule-based assessment: no AI model is connected/)).toBeTruthy();
+    expect(document.querySelector('[lang="cs"] .assessment-summary')).not.toBeNull();
     expect(screen.getByRole("link", { name: /Export PDF/ }).getAttribute("href")).toBe("/api/results/mondi-2025/report.pdf");
+  });
 
-    // "About this result": the audit block of the run (CIPW-45)
+  it("shows the probability of a model that gives one", async () => {
+    const view = sampleView();
+    view.bankruptcy.models.push({
+      ...view.bankruptcy.models[0], key: "probit_test", name: "12-month default model", horizon: "12 months",
+      current: { ...view.bankruptcy.models[0].current, score: 0.4588, probability: 0.6768, zone: "distress" },
+    });
+    (view.limits.models as Record<string, unknown>).probit_test = { distress: 0, safe: -1, higher_is_safer: false };
+    serve((url) => (url === "/api/results/mondi-2025" ? view : undefined));
+    await openCase();
+    expect(screen.getByText("Probability of bankruptcy within 12 months: 67,7 %")).toBeTruthy();
+    expect(screen.getByRole("img", { name: /12-month default model 0,46.*distress above 0,00/ })).toBeTruthy();
+    expect(screen.getByText("All bankruptcy models are in the distress zone")).toBeTruthy();
+  });
+
+  it("names the audit block and looks another IČO up (CIPW-44, CIPW-45)", async () => {
+    const ploma = { ...sampleView().company, ico: "25556045", name: "PLOMA, a.s.", nace: "16200", nace_name: "Výroba dřevěných výrobků" };
+    serve((url) => (url.startsWith("/api/company/") ? (url.endsWith("25556045") ? ploma : ok({ detail: "IČO 27920992 is not in ARES" }, 404)) : undefined));
+    await openCase();
     fireEvent.click(screen.getByRole("button", { name: /About this result/ }));
     const about = document.querySelector("dialog.about") as HTMLDialogElement;
     expect(about.open).toBe(true);
     const audit = sampleView().audit;
     expect(within(about).getByText(audit.settings_hash)).toBeTruthy();
-    expect(within(about).getByText(audit.dictionary_version)).toBeTruthy();
-    expect(within(about).getByText("Line dictionary")).toBeTruthy();
+    expect(within(about).getByText("Akciová společnost")).toBeTruthy();
+    const field = within(about).getByPlaceholderText("26161516");
+    fireEvent.change(field, { target: { value: "25556045" } });
+    expect(await within(about).findByText(/PLOMA, a\.s\. · Výroba dřevěných výrobků/)).toBeTruthy();
+    fireEvent.change(field, { target: { value: "27920992" } });
+    expect(await within(about).findByText("IČO 27920992 is not in ARES")).toBeTruthy();
   });
 
-  it("sends the statement pages the user entered with the PDF", async () => {
+  it("shows ARES' name when OCR misread the printed one, and says what the statement reads (CIPW-56)", async () => {
+    await openCase();
+    const meta = document.querySelector(".case-head .meta") as HTMLElement;
+    expect(within(meta).getByText("Name from ARES; the statement reads “Morxfi Štětí a.s”")).toBeTruthy();
+  });
+
+  it("keeps the printed name when ARES names another company for the IČO", async () => {
+    const view = { ...sampleView(), display_name: "PLOMA, a.s.", name_source: "statement" };
+    view.statements.metadata.company_name = "PLOMA, a.s.";
+    serve((url) => (url === "/api/results/mondi-2025" ? view : undefined));
+    window.location.hash = "#/r/mondi-2025";
     render(<App />);
-    await screen.findByRole("heading", { level: 1 });
-    const pdf = new File(["%PDF-1.7"], "annual-report.pdf", { type: "application/pdf" });
-    fireEvent.change(document.querySelector('input[type="file"]') as HTMLInputElement, { target: { files: [pdf] } });
-    const [balanceSheet, incomeStatement] = screen.getAllByPlaceholderText("auto");
+    expect(await screen.findByRole("heading", { level: 1, name: "PLOMA, a.s." })).toBeTruthy();
+    expect(screen.queryByText(/Name from ARES/)).toBeNull();
+  });
+});
 
-    fireEvent.change(balanceSheet, { target: { value: "75 a 76" } });
-    expect(screen.getByText("Page numbers or ranges, e.g. 75-76")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Analyse" }));
-    expect(vi.mocked(fetch).mock.calls.some(([url]) => url === "/api/analyse")).toBe(false); // not sent
+describe("Review desk", () => {
+  it("leads through a failed check, tries the amount and saves it", async () => {
+    const solved = { ...cashCheck, passed: true, difference: 0 };
+    const fixed = sampleView();
+    Object.assign(fixed.statements.balance_sheet.cash.gross, { value: 20_186_000, source: "manual", needs_review: false });
+    let saved = false;
+    const calls = serve((url, init) => {
+      if (url.endsWith("/trial")) return [solved];
+      if (url.endsWith("/corrections")) {
+        saved = init?.method === "POST";
+        return fixed;
+      }
+      if (url.endsWith("/review")) return saved ? [] : [cashTask];
+      return undefined;
+    });
+    window.location.hash = "#/r/mondi-2025/verify";
+    render(<App />);
+    expect(await screen.findByRole("heading", { level: 1, name: "Cash, gross" })).toBeTruthy();
+    const check = screen.getByRole("region", { name: "The check" });
+    expect(within(check).getByText("The check fails")).toBeTruthy();
+    expect(within(check).getByText(/Off by 181.379 tis\. Kč/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Confirm all 3 amounts as printed" })).toBeTruthy();
 
-    fireEvent.change(balanceSheet, { target: { value: "75-76" } });
-    fireEvent.change(incomeStatement, { target: { value: "77" } });
-    fireEvent.click(screen.getByRole("button", { name: "Analyse" }));
-    await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([url]) => url === "/api/analyse")).toBe(true));
-    const [, init] = vi.mocked(fetch).mock.calls.find(([url]) => url === "/api/analyse")!;
-    const form = (init as RequestInit).body as FormData;
-    expect([form.get("balance_sheet_pages"), form.get("income_statement_pages")]).toEqual(["75-76", "77"]);
+    // the amount the check needs was not read: it says so, and nothing is saved until it is confirmed
+    const readings = screen.getByRole("group", { name: "Readings" });
+    const needed = within(readings).getByRole("button", { name: /20.186.*the check needs it/ });
+    expect(needed.className).toBe("derived");
+    expect(screen.getByText(/An amount the check needs was not read/)).toBeTruthy();
+    fireEvent.click(needed);
+    expect(await within(check).findByText("The check holds")).toBeTruthy();
+    expect(calls.find((c) => c.url.endsWith("/trial"))!.body).toEqual({ values: [{ key: "cash", period: "gross", value: 20_186_000 }] });
+    expect(saved).toBe(false);
+
+    fireEvent.click(screen.getByRole("button", { name: "Save and next" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Everything is verified" })).toBeTruthy();
+    expect(calls.find((c) => c.url.endsWith("/corrections"))!.body).toEqual({ key: "cash", period: "gross", value: 20_186_000 });
   });
 
-  it("signs in with a local account, lists the stored results, and a viewer can only read (CIPW-62)", async () => {
+  it("confirms every amount of a check the statement itself does not satisfy", async () => {
+    const calls = serve((url) => (url.endsWith("/corrections/batch") ? sampleView() : undefined));
+    window.location.hash = "#/r/mondi-2025/verify";
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Confirm all 3 amounts as printed" }));
+    await waitFor(() => expect(calls.some((c) => c.url.endsWith("/corrections/batch"))).toBe(true));
+    expect(calls.find((c) => c.url.endsWith("/corrections/batch"))!.body).toEqual({
+      values: [
+        { key: "cash", period: "gross", value: 201_565_000 },
+        { key: "cash", period: "adjustment", value: 0 },
+        { key: "cash", period: "current", value: 20_186_000 },
+      ],
+    });
+  });
+
+  it("shows another amount of the check and refuses what is not a number", async () => {
+    window.location.hash = "#/r/mondi-2025/verify";
+    render(<App />);
+    const check = await screen.findByRole("region", { name: "The check" });
+    fireEvent.click(within(check).getByRole("button", { name: "Net" }));
+    expect(screen.getByRole("heading", { level: 1, name: "Cash, current year" })).toBeTruthy();
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "20 1x6" } });
+    expect(screen.getByText("Enter a number, e.g. 1 234 or −56")).toBeTruthy();
+    expect((screen.getByRole("button", { name: /Confirm all/ }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe("Statement", () => {
+  it("shows a line with its place on the page, its checks and what uses it, and corrects it (CIPW-42)", async () => {
+    const posted: { key: string; period: "current"; value: number }[] = [];
+    serve((url, init) => {
+      if (!url.endsWith("/corrections")) return undefined;
+      const c = JSON.parse(init!.body as string);
+      posted.push(c);
+      const fixed = sampleView();
+      Object.assign(fixed.statements.balance_sheet[c.key][c.period], { value: c.value, source: "manual", needs_review: false, confirmed_by: "a person in the app" });
+      return fixed;
+    });
+    window.location.hash = "#/r/mondi-2025/statement";
+    render(<App />);
+    const table = await screen.findByRole("table");
+    const line = within(table).getByRole("button", { name: /Oběžná aktiva/ }).closest("tr")!;
+    expect(within(line).getByText("4 443 661")).toBeTruthy();
+    expect(within(line).getByText("Verify")).toBeTruthy();
+    fireEvent.click(within(line).getByRole("button"));
+    await waitFor(() => expect(document.querySelector(".vbox.selected")).not.toBeNull());
+    const side = screen.getByRole("complementary", { name: "Page and selected line" });
+    expect(within(side).getByText("Net = gross − adjustment (current_assets)")).toBeTruthy();
+    expect(within(side).getByText("Current ratio, Quick ratio, IN05, Altman Z′")).toBeTruthy();
+    expect(within(side).getByRole("button", { name: /Adjustment 10.525/ })).toBeTruthy();
+    fireEvent.click(within(side).getByRole("button", { name: "Confirm value" }));
+    await waitFor(() => expect(within(side).getAllByText("Verified").length).toBeGreaterThan(0));
+    expect(posted[0]).toEqual({ key: "current_assets", period: "current", value: 4_443_661_000 });
+
+    // a confident value can be corrected too: the amount typed in tis. Kč is sent in CZK
+    fireEvent.click(within(table).getByRole("button", { name: /AKTIVA CELKEM/ }));
+    const input = within(side).getByRole("textbox");
+    fireEvent.change(input, { target: { value: "29 457 7x9" } });
+    expect(within(side).getByText("Enter a number, e.g. 1 234 or −56")).toBeTruthy();
+    fireEvent.change(input, { target: { value: "29 457 799" } });
+    fireEvent.click(within(side).getByRole("button", { name: "Save correction" }));
+    await waitFor(() => expect(posted).toHaveLength(2));
+    expect(posted[1]).toEqual({ key: "total_assets", period: "current", value: 29_457_799_000 });
+  });
+
+  it("lists the checks and opens an amount of a failed one", async () => {
+    window.location.hash = "#/r/mondi-2025/statement";
+    render(<App />);
+    fireEvent.click(within(await screen.findByRole("group", { name: "Part of the statement" })).getByRole("button", { name: /Checks/ }));
+    const row = screen.getByText("Net = gross − adjustment (cash)").closest("tr")!;
+    expect(within(row).getByText("Fails")).toBeTruthy();
+    fireEvent.click(within(row).getByRole("button", { name: "Gross" }));
+    expect(await screen.findByRole("heading", { name: "Peněžní prostředky" })).toBeTruthy();
+    expect(window.location.hash).toBe("#/r/mondi-2025/statement/cash%3Agross");
+  });
+});
+
+describe("Sign-in and errors", () => {
+  it("signs in with a local account; a viewer can only read (CIPW-62)", async () => {
     let user: { name: string; role: string } | null = null;
-    const calls: string[] = [];
-    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
-      calls.push(`${init?.method ?? "GET"} ${url}`);
-      const ok = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
-      if (url === "/api/auth/me") return ok({ mode: "local", user });
+    const calls = serve((url, init) => {
+      if (url === "/api/auth/me") return { mode: "local", user };
       if (url === "/api/auth/login") {
         const { name, password } = JSON.parse(init!.body as string);
         if (password !== "correct horse battery") return ok({ detail: "Wrong name or password" }, 401);
         user = { name, role: "viewer" };
-        return ok({ mode: "local", user });
+        return { mode: "local", user };
       }
       if (url === "/api/auth/logout") {
         user = null;
-        return ok({ mode: "local", user });
+        return { mode: "local", user };
       }
       if (!user) return ok({ detail: "Sign in first" }, 401);
       if (url === "/api/results") {
-        return ok([{ id: "abc123", file: "26161516_2025_statement.pdf", company: "Mondi Štětí a.s.", ico: "26161516", owner: "pdvorak", created_at: "2026-11-12T09:30:00+01:00", updated_at: "2026-11-12T09:30:00+01:00" }]);
+        return [{ id: "abc123", file: "26161516_2025_statement.pdf", company: "Mondi Štětí a.s.", ico: "26161516", owner: "pdvorak", created_at: "2026-11-12T09:30:00+01:00", updated_at: "2026-11-12T09:30:00+01:00", summary }];
       }
-      return ok(url === "/api/samples" ? [{ id: "mondi-2025", label: "Mondi" }] : url === "/api/dictionary" ? dictionary : { ...sampleView(), sample: false, owner: "pdvorak" });
-    }));
+      if (url === "/api/results/abc123") return { ...sampleView(), id: "abc123", sample: false, owner: "pdvorak" };
+      return undefined;
+    });
     render(<App />);
     expect(await screen.findByRole("heading", { name: "Sign in" })).toBeTruthy();
-    expect(calls.some((c) => c.includes("/api/samples"))).toBe(false); // nothing loads before sign-in
+    expect(calls.some((c) => c.url === "/api/samples")).toBe(false); // nothing loads before sign-in
 
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "jnovak" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "wrong one" } });
@@ -153,146 +406,26 @@ describe("App", () => {
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "correct horse battery" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
 
-    // signed in as a viewer: the stored results, no upload, no delete, no correction
-    const stored = await screen.findByRole("navigation", { name: "Analysed files" });
-    expect(within(stored).getByText("Mondi Štětí a.s.")).toBeTruthy();
+    // signed in as a viewer: the stored result and its owner; no upload, no verification, no delete, no correction
+    const preview = await screen.findByRole("complementary", { name: "Selected statement" });
+    expect(within(preview).getByText(/pdvorak/)).toBeTruthy();
     expect(screen.getByText("jnovak")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /New analysis/ })).toBeNull();
-    expect(screen.getByRole("heading", { name: "Open an analysis" })).toBeTruthy();
-    fireEvent.click(within(stored).getByRole("button", { name: /Mondi Štětí a\.s\./ }));
-    expect(await screen.findByRole("navigation", { name: "Steps" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
-    fireEvent.click(within(screen.getByRole("navigation", { name: "Steps" })).getByText("Extraction"));
-    fireEvent.click((await screen.findByRole("table")).querySelectorAll("tbody tr")[0]);
-    expect(screen.queryByRole("button", { name: /Confirm value|Save correction/ })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Add statements" })).toBeNull();
+    expect(within(preview).queryByRole("link", { name: /Verify/ })).toBeNull();
+    expect(within(preview).queryByRole("button", { name: /Delete/ })).toBeNull();
+    window.location.hash = "#/r/abc123/statement/cash:current";
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    const side = await screen.findByRole("complementary", { name: "Page and selected line" });
+    expect(within(side).queryByRole("button", { name: /Confirm value|Save correction/ })).toBeNull();
+    window.location.hash = "#/r/abc123/verify";
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    expect(await screen.findByText("Your role can read this but not verify it.")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    window.location.hash = "#/";
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
     expect(await screen.findByRole("heading", { name: "Sign in" })).toBeTruthy();
-    expect(calls).toContain("POST /api/auth/logout");
-  });
-
-  it("confirms a value to review and corrects another by hand (CIPW-42)", async () => {
-    const view = sampleView();
-    const posted: { key: string; period: "current"; value: number }[] = [];
-    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
-      let body: unknown = url === "/api/samples" ? [{ id: "mondi-2025", label: "Mondi" }] : url === "/api/dictionary" ? dictionary : view;
-      if (url === "/api/results/mondi-2025/corrections") {
-        const c = JSON.parse(init!.body as string);
-        posted.push(c);
-        const fixed = structuredClone(view);
-        const item = fixed.statements.balance_sheet[c.key][c.period];
-        Object.assign(item, { value: c.value, source: "manual", needs_review: false, confirmed_by: "a person in the app" });
-        body = fixed;
-      }
-      return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
-    }));
-    render(<App />);
-    fireEvent.click(within(await screen.findByRole("navigation", { name: "Samples" })).getByRole("button", { name: "Mondi" }));
-    fireEvent.click(within(await screen.findByRole("navigation", { name: "Steps" })).getByText("Extraction"));
-    const table = await screen.findByRole("table");
-    const row = (key: string) => within(table).getAllByRole("row")
-      .find((r) => r.querySelector("td")?.firstChild?.textContent === key && r.textContent?.includes("Current year"))!;
-
-    // current assets are flagged (a failed check): the reading is right, so the analyst confirms it
-    expect(row("current_assets").textContent).toContain("Review");
-    fireEvent.click(row("current_assets"));
-    expect(screen.getByText(/Is this the amount on the page\?/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Confirm value" }));
-    await waitFor(() => expect(row("current_assets").textContent).toContain("Verified"));
-    expect(posted[0]).toEqual({ key: "current_assets", period: "current", value: 4_443_661_000 });
-
-    // a confident value can be corrected too: the amount typed in tis. Kč is sent in CZK
-    fireEvent.click(row("Total assets")); // named from the dictionary
-    const input = screen.getByRole("textbox");
-    fireEvent.change(input, { target: { value: "29 457 7x9" } });
-    expect(screen.getByText("Enter a number, e.g. 1 234 or −56")).toBeTruthy();
-    fireEvent.change(input, { target: { value: "29 457 799" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save correction" }));
-    await waitFor(() => expect(posted).toHaveLength(2));
-    expect(posted[1]).toEqual({ key: "total_assets", period: "current", value: 29_457_799_000 });
-  });
-
-  it("shows ARES' name when OCR misread the printed one, and says what the statement reads", async () => {
-    render(<App />);
-    fireEvent.click(within(await screen.findByRole("navigation", { name: "Samples" })).getByRole("button", { name: "Mondi" }));
-    // the scan's OCR reads "Morxfi Štětí a.s"; ARES names the same company (CIPW-56)
-    expect(await screen.findByRole("heading", { level: 1, name: "Mondi Štětí a.s." })).toBeTruthy();
-    const head = document.querySelector("header.result-head .meta") as HTMLElement;
-    expect(within(head).getByText("Name from ARES; the statement reads “Morxfi Štětí a.s”")).toBeTruthy();
-  });
-
-  it("keeps the printed name when ARES names another company for the IČO", async () => {
-    const view = { ...sampleView(), display_name: "PLOMA, a.s.", name_source: "statement" };
-    view.statements.metadata.company_name = "PLOMA, a.s.";
-    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-      const body = url === "/api/samples" ? [{ id: "mondi-2025", label: "Mondi" }] : url === "/api/dictionary" ? dictionary : view;
-      return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
-    }));
-    render(<App />);
-    fireEvent.click(within(await screen.findByRole("navigation", { name: "Samples" })).getByRole("button", { name: "Mondi" }));
-    expect(await screen.findByRole("heading", { level: 1, name: "PLOMA, a.s." })).toBeTruthy();
-    expect(screen.queryByText(/Name from ARES/)).toBeNull();
-  });
-
-  it("names the company from ARES when the statement does not print its name", async () => {
-    const view = sampleView();
-    view.statements.metadata.company_name = null;
-    view.company = {
-      ico: "26161516", name: "Mondi Štětí a.s.", legal_form: "Akciová společnost", address: "Litoměřická 272, 41108 Štětí",
-      founded: "2000-03-06", nace: "17120", nace_name: "Výroba papíru a lepenky", nace_section: "C",
-      nace_section_name: "Zpracovatelský průmysl", nace_2008: "17120", employees: "1000 - 1499 zaměstnanců",
-      source: "snapshot", retrieved: "2026-11-01",
-    };
-    const ploma = { ...view.company, ico: "25556045", name: "PLOMA, a.s.", nace: "16200", nace_name: "Výroba dřevěných výrobků" };
-    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-      if (url.startsWith("/api/company/")) {
-        return url.endsWith("25556045")
-          ? new Response(JSON.stringify(ploma), { status: 200, headers: { "Content-Type": "application/json" } })
-          : new Response(JSON.stringify({ detail: "IČO 27920992 is not in ARES" }), { status: 404 });
-      }
-      const body = url === "/api/samples" ? [{ id: "mondi-2025", label: "Mondi" }] : url === "/api/dictionary" ? dictionary : view;
-      return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
-    }));
-    render(<App />);
-    fireEvent.click(within(await screen.findByRole("navigation", { name: "Samples" })).getByRole("button", { name: "Mondi" }));
-    expect(await screen.findByRole("heading", { level: 1, name: "Mondi Štětí a.s." })).toBeTruthy();
-    const head = document.querySelector("header.result-head .meta") as HTMLElement;
-    expect(within(head).getByText("Name from ARES")).toBeTruthy();
-    expect(within(head).getByText("Výroba papíru a lepenky")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: /About this result/ }));
-    const about = document.querySelector("dialog.about") as HTMLDialogElement;
-    expect(within(about).getByText("Company in ARES")).toBeTruthy();
-    expect(within(about).getByText("Akciová společnost")).toBeTruthy();
-    expect(within(about).getByText(/dataset snapshot \(offline\)/)).toBeTruthy();
-    about.close();
-
-    // the Ratios step: the result's own company, then the one of an IČO the user corrects
-    fireEvent.click(within(screen.getByRole("navigation", { name: "Steps" })).getByText("Ratios"));
-    const field = await screen.findByPlaceholderText("26161516");
-    expect(screen.getByText(/Mondi Štětí a\.s\. · Výroba papíru a lepenky \(CZ-NACE 17120\)/)).toBeTruthy();
-    fireEvent.change(field, { target: { value: "25556045" } });
-    expect(await screen.findByText(/PLOMA, a\.s\. · Výroba dřevěných výrobků/)).toBeTruthy();
-    fireEvent.change(field, { target: { value: "27920992" } });
-    expect(await screen.findByText("IČO 27920992 is not in ARES")).toBeTruthy();
-  });
-
-  it("shows a card for every bankruptcy model, with its probability when the model gives one", async () => {
-    const view = sampleView();
-    const probit = {
-      ...view.bankruptcy.models[0], key: "probit_test", name: "12-month default model", horizon: "12 months",
-      current: { ...view.bankruptcy.models[0].current, score: 0.4588, probability: 0.6768, zone: "distress" },
-    };
-    view.bankruptcy.models.push(probit);
-    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-      const body = url === "/api/samples" ? [{ id: "mondi-2025", label: "Mondi" }] : url === "/api/dictionary" ? dictionary : view;
-      return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
-    }));
-    render(<App />);
-    fireEvent.click(within(await screen.findByRole("navigation", { name: "Samples" })).getByRole("button", { name: "Mondi" }));
-    fireEvent.click(within(await screen.findByRole("navigation", { name: "Steps" })).getByText("Ratios"));
-    expect(await screen.findByText("12-month default model")).toBeTruthy();
-    expect(screen.getByText("Probability of bankruptcy within 12 months: 67,7 %")).toBeTruthy();
-    expect(screen.getAllByText("Distress zone").length).toBe(3);
+    expect(calls.some((c) => c.method === "POST" && c.url === "/api/auth/logout")).toBe(true);
   });
 
   it("says so when the service is not reachable", async () => {

@@ -1,59 +1,42 @@
-import { Download, FileText, Info, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { About } from "./components/About";
-import { Extraction } from "./components/Extraction";
+import { CaseFile } from "./components/CaseFile";
 import { NewAnalysis } from "./components/NewAnalysis";
-import { Overview } from "./components/Overview";
-import { Ratios } from "./components/Ratios";
+import { Portfolio, type Entry, type Job } from "./components/Portfolio";
+import { ReviewDesk } from "./components/ReviewDesk";
 import { SignIn } from "./components/SignIn";
-import { Report } from "./components/Report";
-import { Sidebar, type RecentResult } from "./components/Sidebar";
-import { MockBadge } from "./components/ui";
-import { Validation } from "./components/Validation";
-import { api, SIGNED_OUT } from "./lib/api";
-import { formatDate } from "./lib/format";
-import { stepSummaries, type StepId } from "./lib/summary";
-import { accountingChecks, valueRows, type ValueRow } from "./lib/values";
-import type { AuthState, LineDef, ResultView, Sample, StatementPages } from "./types";
+import { TopBar } from "./components/TopBar";
+import { Workbench } from "./components/Workbench";
+import { api, SIGNED_OUT, type Amount } from "./lib/api";
+import { caseOf, href, parseRoute, statementOf, verifyOf, type Route } from "./lib/route";
+import { valueRows, type ValueRow } from "./lib/values";
+import type { AuthState, LineDef, ResultView, Sample, StatementPages, StoredResult } from "./types";
 
-const STEPS: { id: StepId; label: string }[] = [
-  { id: "overview", label: "Overview" },
-  { id: "extraction", label: "Extraction" },
-  { id: "validation", label: "Validation" },
-  { id: "ratios", label: "Ratios" },
-  { id: "report", label: "AI report" },
-];
-const OPEN_NOTES = 2; // a short list of notes is shown open, a long one folded
-// notes on what was read (pages, a format Fides does not read, unit, date) stay in view; the rest can be folded
-const READ_NOTE = /^(locate|read|parse):/;
+type Scope = "individual" | "consolidated";
 
-function stepFromHash(): StepId {
-  const id = window.location.hash.slice(1);
-  return STEPS.some((s) => s.id === id) ? (id as StepId) : "overview";
+interface Upload {
+  file: File;
+  scope: Scope;
+  pages: StatementPages;
+  state: "waiting" | "reading" | "failed";
+  started: number;
+  error?: string;
 }
+
+const NO_PAGES: StatementPages = { balanceSheet: "", incomeStatement: "" };
+const isPdf = (f: File) => f.name.toLowerCase().endsWith(".pdf");
 
 export default function App() {
   const [auth, setAuth] = useState<AuthState | null>(null);
   const [samples, setSamples] = useState<Sample[]>([]);
+  const [stored, setStored] = useState<StoredResult[]>([]);
   const [dictionary, setDictionary] = useState<LineDef[]>([]);
   const [result, setResult] = useState<ResultView | null>(null);
-  const [recent, setRecent] = useState<RecentResult[]>([]);
-  const [newAnalysis, setNewAnalysis] = useState(true);
-  const [step, setStep] = useState<StepId>(stepFromHash);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [ico, setIco] = useState("");
-  const [busy, setBusy] = useState<{ file: string; started: number } | null>(null);
-  const [elapsed, setElapsed] = useState(0);
+  const [route, setRoute] = useState<Route>(() => parseRoute(window.location.hash));
+  const [uploads, setUploads] = useState<Upload[]>([]);
+  const [now, setNow] = useState(() => Date.now());
   const [error, setError] = useState("");
   const abort = useRef<AbortController | null>(null);
-
-  const show = useCallback((r: ResultView) => {
-    setResult(r);
-    setNewAnalysis(false);
-    setSelectedId(null);
-    setIco(r.statements.metadata.ico ?? "");
-    setError("");
-  }, []);
+  const reading = useRef<string | null>(null);
 
   // CIPW-62: who is signed in; with local accounts nothing loads before sign-in
   const signedIn = auth !== null && (auth.mode === "none" || auth.user !== null);
@@ -61,15 +44,39 @@ export default function App() {
   const canAnalyse = role !== "viewer";
   const unreachable = (e: Error) => setError(`The Fides service is not reachable (${e.message}). Is the container running?`);
 
+  const go = useCallback((to: Route) => {
+    window.location.hash = href(to);
+    setRoute(to);
+    window.scrollTo({ top: 0 });
+  }, []);
+
+  useEffect(() => {
+    const onHash = () => {
+      const next = parseRoute(window.location.hash);
+      setRoute((before) => {
+        if (href(before) === href(next)) return before;
+        setError(""); // an error belongs to the page it happened on
+        return next;
+      });
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+
   useEffect(() => {
     api.me().then(setAuth).catch(unreachable);
     const signedOut = () => {
       setAuth((a) => (a && a.mode !== "none" ? { ...a, user: null } : a));
       setResult(null);
-      setNewAnalysis(true);
     };
     window.addEventListener(SIGNED_OUT, signedOut);
     return () => window.removeEventListener(SIGNED_OUT, signedOut);
+  }, []);
+
+  const loadList = useCallback(() => {
+    // the stored results (CIPW-60); an older server without them lists nothing
+    api.results().then(setStored).catch(() => setStored([]));
+    api.samples().then(setSamples).catch(() => undefined);
   }, []);
 
   useEffect(() => {
@@ -80,225 +87,193 @@ export default function App() {
         setDictionary(d);
       })
       .catch(unreachable);
-    // the stored results (CIPW-60); an older server without them lists nothing
-    api.results().then((list) => setRecent(list)).catch(() => setRecent([]));
+    api.results().then(setStored).catch(() => setStored([]));
   }, [signedIn, auth?.user?.name]);
+
+  // the list shows what was verified meanwhile
+  useEffect(() => {
+    if (signedIn && route.page === "home" && result) loadList();
+  }, [route.page]);
+
+  const wanted = route.page === "result" ? route.id : null;
+  useEffect(() => {
+    if (!signedIn || !wanted || result?.id === wanted) return;
+    let alive = true;
+    api.result(wanted)
+      .then((r) => {
+        if (!alive) return;
+        setResult(r);
+        setError("");
+      })
+      .catch((e: Error) => alive && setError(e.message));
+    return () => {
+      alive = false;
+    };
+  }, [signedIn, wanted, result?.id]);
+
+  // files are read one after another; the queue is this browser's
+  useEffect(() => {
+    if (reading.current || !signedIn) return;
+    const next = uploads.find((u) => u.state === "waiting");
+    if (!next) return;
+    const name = next.file.name;
+    const alone = uploads.length === 1;
+    reading.current = name;
+    abort.current = new AbortController();
+    const mark = (change: Partial<Upload>) => setUploads((list) => list.map((u) => (u.file === next.file ? { ...u, ...change } : u)));
+    mark({ state: "reading", started: Date.now() });
+    api
+      .analyse(next.file, next.scope, next.pages, abort.current.signal)
+      .then((r) => {
+        setUploads((list) => list.filter((u) => u.file !== next.file));
+        loadList();
+        if (alone) {
+          setResult(r);
+          go(caseOf(r.id));
+        }
+      })
+      .catch((e: Error) => {
+        if (e.name === "AbortError") setUploads((list) => list.filter((u) => u.file !== next.file));
+        else mark({ state: "failed", error: e.message });
+      })
+      .finally(() => {
+        reading.current = null;
+        setUploads((list) => [...list]); // the next one
+      });
+  }, [uploads, signedIn]);
+
+  const anyReading = uploads.some((u) => u.state === "reading");
+  useEffect(() => {
+    if (!anyReading) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [anyReading]);
+
+  const add = (files: File[], scope: Scope = "individual", pages: StatementPages = NO_PAGES) => {
+    const pdfs = files.filter(isPdf);
+    if (pdfs.length < files.length) setError(files.length === 1 ? "Choose a PDF file" : "Only PDF files were added");
+    setUploads((list) => [
+      ...list.filter((u) => u.state !== "failed"),
+      ...pdfs.map((file) => ({ file, scope, pages, state: "waiting" as const, started: 0 })),
+    ]);
+    if (pdfs.length) go({ page: "home" });
+  };
+  const cancel = (name: string) => {
+    if (reading.current === name) abort.current?.abort();
+    else setUploads((list) => list.filter((u) => u.file.name !== name));
+  };
 
   const signOut = () => {
     api.logout().then(setAuth).catch(() => setAuth((a) => (a ? { ...a, user: null } : a)));
     setResult(null);
-    setRecent([]);
-    setNewAnalysis(true);
+    setStored([]);
+    go({ page: "home" });
   };
 
-  const remove = () => {
-    if (!result || !window.confirm(`Delete ${result.file} with its corrections? This cannot be undone.`)) return;
-    api.remove(result.id)
+  const remove = (id: string, file: string) => {
+    if (!window.confirm(`Delete ${file} with its corrections? This cannot be undone.`)) return;
+    api.remove(id)
       .then(() => {
-        setRecent((list) => list.filter((r) => r.id !== result.id));
-        setResult(null);
-        setNewAnalysis(true);
+        setStored((list) => list.filter((r) => r.id !== id));
+        if (result?.id === id) setResult(null);
+        go({ page: "home" });
       })
       .catch((e: Error) => setError(e.message));
   };
 
-  useEffect(() => {
-    const onHash = () => setStep(stepFromHash());
-    window.addEventListener("hashchange", onHash);
-    return () => window.removeEventListener("hashchange", onHash);
-  }, []);
-
-  useEffect(() => {
-    if (!busy) return;
-    const timer = window.setInterval(() => setElapsed(Math.round((Date.now() - busy.started) / 1000)), 1000);
-    return () => window.clearInterval(timer);
-  }, [busy]);
-
-  // CIPW-42: a value confirmed or corrected by hand; the API computes everything after the reading again
-  const correct = useCallback(async (row: ValueRow, czk: number) => {
+  // CIPW-42, CIPW-65: values confirmed or corrected by hand; the API computes everything after the reading again
+  const save = useCallback(async (values: Amount[]) => {
     if (!result) return;
-    setResult(await api.correct(result.id, { key: row.key, period: row.period, value: czk }));
+    setResult(values.length === 1 ? await api.correct(result.id, values[0]) : await api.correctAll(result.id, values));
   }, [result]);
-
-  const go = (next: StepId, rowId?: string) => {
-    if (rowId) setSelectedId(rowId);
-    window.location.hash = next;
-    setStep(next);
-    window.scrollTo({ top: 0 });
-  };
-
-  const open = (id: string) => {
-    if (id === result?.id) {
-      setNewAnalysis(false);
-      return;
-    }
-    api.result(id).then((r) => {
-      show(r);
-      go("overview");
-    }).catch((e: Error) => setError(e.message));
-  };
-
-  const analyse = (file: File, scope: "individual" | "consolidated", pages: StatementPages) => {
-    if (busy) return;
-    abort.current = new AbortController();
-    setBusy({ file: file.name, started: Date.now() });
-    setElapsed(0);
-    setError("");
-    api
-      .analyse(file, scope, pages, abort.current.signal)
-      .then((r) => {
-        show(r);
-        setRecent((list) => [
-          { id: r.id, file: file.name, company: r.display_name, owner: r.owner, created_at: new Date().toISOString() },
-          ...list.filter((x) => x.id !== r.id),
-        ]);
-        go("overview");
-      })
-      .catch((e: Error) => setError(e.name === "AbortError" ? "" : `${file.name} could not be analysed: ${e.message}`))
-      .finally(() => setBusy(null));
-  };
+  const correct = useCallback((row: ValueRow, czk: number) => save([{ key: row.key, period: row.period, value: czk }]), [save]);
 
   const rows = useMemo(() => (result ? valueRows(result, dictionary) : []), [result, dictionary]);
-  const summaries = useMemo(() => (result ? stepSummaries(result, rows) : []), [result, rows]);
-  const meta = result?.statements.metadata;
-  const company = result?.company ?? null;
-  const printed = result?.statements.metadata.company_name ?? null;
-  const name = result?.display_name ?? (printed || company?.name || null);
-  const nameFromAres = result?.name_source ? result.name_source === "ares" : !printed && !!company?.name;
-  // a count next to a step only for what needs a person: values to review, failed checks
-  const counts: Partial<Record<StepId, number>> = {
-    extraction: rows.filter((r) => r.confidence === "review").length,
-    validation: accountingChecks(result?.validation?.checks ?? []).filter((c) => !c.passed && c.severity === "error").length,
-  };
-  const rating = result?.report?.rating.value;
-  const readNotes = (result?.warnings ?? []).filter((w) => READ_NOTE.test(w));
-  const otherNotes = (result?.warnings ?? []).filter((w) => !READ_NOTE.test(w));
+  const entries: Entry[] = useMemo(() => [
+    ...stored.map((r) => ({
+      id: r.id, file: r.file, label: r.company || r.file, owner: r.owner, created_at: r.created_at, sample: false, summary: r.summary ?? null,
+    })),
+    ...samples.map((s) => ({ id: s.id, file: s.file ?? s.label, label: s.label, owner: null, created_at: null, sample: true, summary: s.summary ?? null })),
+  ], [stored, samples]);
+  const jobs: Job[] = uploads.map((u) => ({
+    file: u.file.name, state: u.state, error: u.error, seconds: u.started ? Math.max(0, Math.round((now - u.started) / 1000)) : 0,
+  }));
+  const deletable = (owner: string | null | undefined) => role === "admin" || (!!owner && owner === auth?.user?.name);
 
   if (auth === null) {
     return error ? <main className="signin"><div className="banner error" role="alert">{error}</div></main> : null;
   }
   if (!signedIn) return <SignIn onSignedIn={setAuth} />;
-  const canDelete = result?.sample === false && (role === "admin" || (!!result.owner && result.owner === auth.user?.name));
 
+  const user = auth.mode === "local" ? auth.user : null;
+  const shown = route.page === "result" && result?.id === route.id ? result : null;
+  const company = shown?.display_name ?? shown?.statements.metadata.company_name ?? shown?.file ?? "";
+  const banner = error ? <div className="banner error" role="alert">{error}</div> : null;
+
+  if (shown && route.page === "result" && route.view === "verify") {
+    return (
+      <>
+        {banner}
+        <ReviewDesk key={shown.id} result={shown} rows={rows} dictionary={dictionary} canVerify={canAnalyse} onSave={save} />
+      </>
+    );
+  }
+
+  const crumbs = route.page === "new" ? [{ label: "Add statements" }]
+    : shown && route.page === "result"
+      ? route.view === "statement" ? [{ label: company, to: caseOf(shown.id) }, { label: "Statement" }] : [{ label: company }]
+      : [];
   return (
-    <div className="shell">
-      <Sidebar
-        samples={samples}
-        recent={recent}
-        currentId={newAnalysis || busy ? null : (result?.id ?? null)}
-        analysing={busy !== null}
-        onNew={() => setNewAnalysis(true)}
-        onOpen={open}
-        user={auth.mode === "local" ? auth.user : null}
-        canAnalyse={canAnalyse}
-        onSignOut={signOut}
-      />
-      <main className="main">
-        {error && <div className="banner error" role="alert" style={{ marginBottom: 16 }}>{error}</div>}
-        {busy ? (
-          <div className="empty" role="status">
-            <div className="spinner" aria-hidden="true" />
-            <h2>Reading {busy.file}</h2>
-            <p>
-              Finding the statements, reading every number and checking the totals. A digital PDF takes seconds, a
-              scan about 20 seconds per page. {elapsed > 0 && `${elapsed} s so far.`}
-            </p>
-            <button type="button" className="btn" onClick={() => abort.current?.abort()}>Cancel</button>
-          </div>
-        ) : (newAnalysis || !result) && !canAnalyse ? (
-          <div className="empty">
-            <h2>Open an analysis</h2>
-            <p>Pick an analysed file or a sample on the left. Your role, viewer, can read results and download them.</p>
-          </div>
-        ) : newAnalysis || !result ? (
-          <NewAnalysis busy={busy !== null} onAnalyse={analyse} />
-        ) : (
-          <>
-            <header className="result-head">
-              <div>
-                <div className="eyebrow">{result.file}</div>
-                <h1>{name || (ico ? `Company IČO ${ico}` : "Company name not printed")}</h1>
-                <div className="meta">
-                  {nameFromAres && !printed && <span>Name from ARES</span>}
-                  {nameFromAres && printed && printed !== name && <span>Name from ARES; the statement reads “{printed}”</span>}
-                  {!nameFromAres && !printed && <span>Name not printed on the statement</span>}
-                  <span>IČO {ico || "–"}</span>
-                  {company?.nace && <span title={`CZ-NACE ${company.nace}, section ${company.nace_section ?? "–"}`}>{company.nace_name ?? `CZ-NACE ${company.nace}`}</span>}
-                  <span>Balance sheet date {formatDate(meta?.period_end ?? null)}</span>
-                  <span>{meta?.scope === "abbreviated" ? "Abbreviated" : meta?.scope === "full" ? "Full" : "Unknown"} statement</span>
-                  {result.consolidation && <span>{result.consolidation === "individual" ? "Individual" : "Consolidated"}</span>}
-                  <span>
-                    {Object.values(meta?.extraction_source ?? {}).includes("ocr") ? "Scan, read with OCR" : "Digital, text layer"}
-                  </span>
-                </div>
-                {(rating || result.stubbed_stages.length > 0) && (
-                  <div className="head-tags">
-                    {rating && (
-                      <span className="badge">
-                        {rating[0].toUpperCase() + rating.slice(1)} risk ({result.report?.source === "rules" ? "rules" : "AI report"})
-                      </span>
-                    )}
-                    {result.stubbed_stages.length > 0 && <MockBadge />}
-                  </div>
-                )}
-              </div>
-              <div className="head-actions">
-                <About result={result} />
-                <a className="btn" href={api.reportUrl(result.id)} download>
-                  <FileText aria-hidden="true" />
-                  Export PDF
-                </a>
-                <a className="btn" href={api.exportUrl(result.id)} download>
-                  <Download aria-hidden="true" />
-                  Export JSON
-                </a>
-                {canDelete && (
-                  <button type="button" className="btn ghost" onClick={remove}>
-                    <Trash2 aria-hidden="true" />
-                    Delete
-                  </button>
-                )}
-              </div>
-            </header>
-            {result.errors.length > 0 && (
-              <div className="banner error" role="alert" style={{ marginBottom: 16 }}>{result.errors[0].split("\n")[0]}</div>
-            )}
-            {readNotes.length > 0 && (
-              <div className="notes" role="note">
-                <ul className="read">
-                  {readNotes.map((w) => <li key={w}><Info aria-hidden="true" />{w}</li>)}
-                </ul>
-              </div>
-            )}
-            {otherNotes.length > 0 && (
-              <details className="notes" open={otherNotes.length <= OPEN_NOTES}>
-                <summary>
-                  <Info aria-hidden="true" />
-                  {otherNotes.length === 1 ? "1 note" : `${otherNotes.length} notes`} from the checks and the re-read
-                </summary>
-                <ul>{otherNotes.map((w) => <li key={w}>{w}</li>)}</ul>
-              </details>
-            )}
-
-            <nav className="steps" aria-label="Steps">
-              {STEPS.map((s) => (
-                <button key={s.id} type="button" aria-current={step === s.id ? "page" : undefined} onClick={() => go(s.id)}>
-                  {s.label}
-                  {counts[s.id] ? <span className="count bad" title="Needs a person">{counts[s.id]}</span> : null}
-                </button>
-              ))}
-            </nav>
-
-            {step === "overview" && <Overview result={result} rows={rows} summaries={summaries} onOpen={go} />}
-            {step === "extraction" && (
-              <Extraction key={result.id} result={result} rows={rows} selectedId={selectedId} onSelect={setSelectedId} onCorrect={canAnalyse ? correct : undefined} />
-            )}
-            {step === "validation" && <Validation key={result.id} result={result} rows={rows} onShowValue={(id) => go("extraction", id)} />}
-            {step === "ratios" && <Ratios result={result} ico={ico} onIcoChange={setIco} />}
-            {step === "report" && <Report result={result} />}
-          </>
+    <div className="app">
+      <TopBar crumbs={crumbs} user={user} onSignOut={signOut}>
+        {shown && route.page === "result" && route.view === "statement" && canAnalyse && rows.some((r) => r.confidence === "review") && (
+          <a className="btn" href={href(verifyOf(shown.id))}>Verify {rows.filter((r) => r.confidence === "review").length} values</a>
         )}
-      </main>
+      </TopBar>
+      {banner}
+      {route.page === "home" && (
+        <Portfolio
+          entries={entries}
+          jobs={jobs}
+          canAnalyse={canAnalyse}
+          canDelete={(e) => !e.sample && deletable(e.owner)}
+          onFiles={(files) => add(files)}
+          onCancel={cancel}
+          onDelete={(e) => remove(e.id, e.file)}
+        />
+      )}
+      {route.page === "new" && (canAnalyse ? <NewAnalysis onAnalyse={add} /> : (
+        <div className="empty"><h2>Your role can only read</h2><p>As a viewer you can open the statements and download them.</p></div>
+      ))}
+      {route.page === "result" && !shown && !error && <div className="empty" role="status"><div className="spinner" aria-hidden="true" /><p>Opening the statement</p></div>}
+      {shown && route.page === "result" && route.view === "case" && (
+        <CaseFile
+          result={shown}
+          rows={rows}
+          dictionary={dictionary}
+          canVerify={canAnalyse}
+          onDelete={shown.sample === false && deletable(shown.owner) ? () => remove(shown.id, shown.file) : undefined}
+        />
+      )}
+      {shown && route.page === "result" && route.view === "statement" && (
+        <Workbench
+          key={shown.id}
+          result={shown}
+          rows={rows}
+          dictionary={dictionary}
+          selectedId={route.row}
+          onSelect={(row) => {
+            const to = statementOf(shown.id, row);
+            window.history.replaceState(null, "", href(to)); // a pick is not a step back
+            setRoute(to);
+          }}
+          onCorrect={canAnalyse ? correct : undefined}
+        />
+      )}
+      <footer className="app-foot">
+        <span>Every number, traced to its page.</span>
+        <span>Fides {__FIDES_VERSION__}, Cofidis IPW 2026 prototype</span>
+      </footer>
     </div>
   );
 }

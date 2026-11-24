@@ -200,7 +200,9 @@ function Preview({ entry, canVerify, deletable, onDelete }: { entry: Entry; canV
       </div>
       {s && s.models.length > 0 && (
         <div className="panel gauges">
-          {s.models.map((m) => <Gauge key={m.key} {...m} name={modelName(m.key, m.name)} />)}
+          {s.models.map((m) => (
+            <Gauge key={m.key} name={modelName(m.key, m.name)} score={m.score} distress={m.distress} safe={m.safe} higher_is_safer={m.higher_is_safer} />
+          ))}
         </div>
       )}
       {s && (
