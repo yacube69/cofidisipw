@@ -1,12 +1,11 @@
 import { Upload } from "lucide-react";
 import { useRef, useState, type DragEvent } from "react";
 import type { StatementPages } from "../types";
+import { PageFields, pagesInvalid } from "./PageFields";
 
 interface Props {
   onAnalyse: (files: File[], scope: "individual" | "consolidated", pages: StatementPages) => void;
 }
-
-const PAGES = /^[\d\s,;\-–]*$/; // "75-76", "77, 79"
 
 export function NewAnalysis({ onAnalyse }: Props) {
   const [files, setFiles] = useState<File[]>([]);
@@ -28,13 +27,13 @@ export function NewAnalysis({ onAnalyse }: Props) {
     pick([...e.dataTransfer.files]);
   };
   const single = files.length <= 1; // the pages of one file mean nothing for the others
-  const pagesInvalid = single && (!PAGES.test(pages.balanceSheet) || !PAGES.test(pages.incomeStatement));
+  const invalid = single && pagesInvalid(pages);
   const analyse = () => {
     if (files.length === 0) {
       setFileError("Choose a PDF first");
       return;
     }
-    if (pagesInvalid) return;
+    if (invalid) return;
     onAnalyse(files, scope, single ? pages : { balanceSheet: "", incomeStatement: "" });
   };
 
@@ -82,19 +81,8 @@ export function NewAnalysis({ onAnalyse }: Props) {
         {single && (
           <div className="field">
             <span>Statement pages <span className="hint">optional</span></span>
-            <div className="field-pair">
-              <label>
-                <span className="hint">Balance sheet</span>
-                <input value={pages.balanceSheet} placeholder="auto" inputMode="numeric"
-                  onChange={(e) => setPages({ ...pages, balanceSheet: e.target.value })} aria-invalid={!PAGES.test(pages.balanceSheet)} />
-              </label>
-              <label>
-                <span className="hint">Income statement</span>
-                <input value={pages.incomeStatement} placeholder="auto" inputMode="numeric"
-                  onChange={(e) => setPages({ ...pages, incomeStatement: e.target.value })} aria-invalid={!PAGES.test(pages.incomeStatement)} />
-              </label>
-            </div>
-            {pagesInvalid ? (
+            <PageFields pages={pages} onChange={setPages} placeholders={["auto", "auto"]} />
+            {invalid ? (
               <span className="error">Page numbers or ranges, e.g. 75-76</span>
             ) : (
               <span className="hint">Found automatically; enter them when an annual report gives few values</span>

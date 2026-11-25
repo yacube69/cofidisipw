@@ -2,6 +2,12 @@
 
 What changed for the people who use Fides, one section per version. The version is set in `pyproject.toml` (the web app's `web/package.json` must match, `tests/test_api.py` checks it). A tag `vX.Y.Z` publishes a GitHub release with the section of that version and the Docker image `ghcr.io/yacube69/cofidisipw:X.Y.Z` (`docs/run.md`).
 
+## Unreleased
+
+### The app
+
+- **When no statements are found,** their pages can be entered right on the case file, and the same file is read again (CIPW-46).
+
 ## 0.9.0 — 2026-11-24
 
 ### The app

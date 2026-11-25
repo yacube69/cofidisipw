@@ -2,14 +2,16 @@ import { Bot, Download, FileText, Info, Table2, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../lib/api";
 import { amountOf, claims, modelName, verdict, type Claim } from "../lib/evidence";
+import { noStatements } from "../lib/errors";
 import { formatAmount, formatDate, formatNumber, unitLabel } from "../lib/format";
 import { href, statementOf, verifyOf } from "../lib/route";
 import { checkTitle, CONFIDENCE_LABEL, accountingChecks, PERIOD_LABEL, type ValueRow } from "../lib/values";
-import type { LineDef, ResultView } from "../types";
+import type { LineDef, ResultView, StatementPages } from "../types";
 import { About } from "./About";
 import { Bridge, RatioBars, Structure } from "./Charts";
 import { Gauge } from "./Gauge";
 import { PageSource } from "./PageSource";
+import { RetryWithPages } from "./RetryWithPages";
 import { MockBanner, Status } from "./ui";
 
 interface Props {
@@ -18,6 +20,8 @@ interface Props {
   dictionary: LineDef[];
   canVerify: boolean;
   onDelete?: () => void;
+  /** Read the file again with the pages of the statements entered by hand (CIPW-46). */
+  onRetry?: (pages: StatementPages) => void;
 }
 
 const RISK = { high: "High risk", medium: "Medium risk", low: "Low risk" } as const;
@@ -25,7 +29,7 @@ const RISK = { high: "High risk", medium: "Medium risk", low: "Low risk" } as co
 const READ_NOTE = /^(locate|read|parse):/;
 const OPEN_NOTES = 2;
 
-export function CaseFile({ result, rows, dictionary, canVerify, onDelete }: Props) {
+export function CaseFile({ result, rows, dictionary, canVerify, onDelete, onRetry }: Props) {
   const list = useMemo(() => claims(result, rows), [result, rows]);
   const [picked, setPicked] = useState<{ claim: string; source: number }>({ claim: "", source: 0 });
   const claim = list.find((c) => c.id === picked.claim) ?? list.find((c) => c.doubtful) ?? list[0] ?? null;
@@ -77,6 +81,7 @@ export function CaseFile({ result, rows, dictionary, canVerify, onDelete }: Prop
 
       {result.stubbed_stages.length > 0 && <MockBanner what="Some of these results" />}
       {result.errors.length > 0 && <div className="banner error" role="alert">{result.errors[0].split("\n")[0]}</div>}
+      {canVerify && noStatements(result) && <RetryWithPages key={result.id} onRetry={onRetry} />}
       {readNotes.length > 0 && (
         <div className="notes" role="note"><ul className="read">{readNotes.map((w) => <li key={w}><Info aria-hidden="true" />{w}</li>)}</ul></div>
       )}
