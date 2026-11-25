@@ -28,7 +28,7 @@ from src.report.models import AssessmentReport
 from src.report.rating import RatingConfig, RatingDecision, rate, rules_table
 from src.report.recommendation import RecommendationConfig, recommend
 from src.report.tables import figures_markdown
-from src.report.texts import period_date, texts
+from src.report.texts import localize, period_date, texts
 from src.settings import Settings, get_settings
 from src.version import file_version
 
@@ -339,8 +339,8 @@ def translate_report(
 
 def report_markdown(run: ReportRun, data: dict[str, Any]) -> str:
     """The report as a page for a human reviewer, with the review questions of the team at the end."""
-    t = texts(run.language)
     company = data["company"]
+    t = localize(texts(run.language), company.get("amounts_in"))
     title = (
         f"{company['name'] or t['no_company']} (IČO {company['ico'] or '?'}), "
         f"{t['period_ending']} {period_date(run.language, company['period_end'])}"

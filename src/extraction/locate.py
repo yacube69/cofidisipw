@@ -306,9 +306,14 @@ def _page_text(page: pymupdf.Page, top_only: bool = False) -> tuple[str, bool]:
     except pytesseract.TesseractNotFoundError:
         warnings.warn(
             f"Page {page.number + 1} has no text layer and Tesseract is not installed: page skipped.",
+            TesseractMissing,
             stacklevel=2,
         )
         return "", False
+
+
+class TesseractMissing(UserWarning):
+    """A page without a text layer was skipped because Tesseract is not installed (the pipeline reads it)."""
 
 
 def _runs(pages: list[int]) -> list[list[int]]:

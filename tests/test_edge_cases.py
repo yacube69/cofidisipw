@@ -96,6 +96,42 @@ def test_a_file_above_the_size_limit_is_refused(nasty, tmp_path):
         open_pdf(big, settings)
 
 
+def test_the_api_limit_is_the_apps_own(nasty, tmp_path):
+    """CIPW-46 review: `api.max_upload_mb` decides for uploads; `input.max_mb` is the command line's."""
+    settings = get_settings().model_copy(deep=True)
+    settings.input.max_mb = 1
+    big = tmp_path / "big.pdf"
+    big.write_bytes(nasty["balance_sheet_only"].read_bytes() + b"\0" * 2**20)
+    open_pdf(big, settings, max_mb=5).close()  # the app allows more than the command line
+    with pytest.raises(InputRejected, match="above the limit of 1 MB"):
+        open_pdf(big, settings)
+
+
+def test_a_damaged_pdf_leaves_no_open_file(nasty, tmp_path):
+    """On Windows an open file cannot be deleted with its temporary folder (a server error instead of the message)."""
+    damaged = tmp_path / "damaged.pdf"
+    damaged.write_bytes(nasty["truncated"].read_bytes())
+    with pytest.raises(InputRejected, match="damaged"):
+        open_pdf(damaged)
+    damaged.unlink()  # raises PermissionError on Windows if anything still holds the file
+    good = tmp_path / "good.pdf"
+    good.write_bytes(nasty["balance_sheet_only"].read_bytes())
+    open_pdf(good).close()
+    good.unlink()
+
+
+def test_the_web_app_knows_the_message_it_reacts_to():
+    """The panel for entering pages is shown by the start of the message (web/src): both must stay the same."""
+    import re
+
+    from src.pipeline import NO_STATEMENTS
+
+    sources = [p for p in (Path(__file__).parents[1] / "web" / "src").rglob("*.tsx") if ".test." not in p.name]
+    found = [m for p in sources for m in re.findall(r"/\^locate: ([^/]*)/", p.read_text(encoding="utf-8"))]
+    assert found, "the web app no longer holds the start of the 'no statements' message"
+    assert all(NO_STATEMENTS.startswith(m) for m in found), found
+
+
 # ------------------------------------------------------------------------------ what the stages find (steps 2-4)
 
 
@@ -126,9 +162,38 @@ def test_statements_in_a_foreign_currency_are_flagged(nasty):
     assert "seem to be in EUR" in warning and "shown as CZK but are in EUR" in warning
 
 
+def test_statements_in_euro_are_never_shown_as_crowns(nasty):
+    """CIPW-46 review: the assessment, the PDF and the input of the AI report must name EUR, not Kč."""
+    from src.report.fallback import rule_based_report
+    from src.report.inputs import assessment_input_from_result
+    from src.report.pdf import report_html
+
+    result = run_pipeline(nasty["statements_in_eur"], PipelineOptions(skip_report=True))
+    assert result.statements.metadata.currency == "EUR"
+    data = assessment_input_from_result(result)
+    assert data["company"]["amounts_in"] == "EUR"
+    assert any("not Czech crowns" in n for n in data["data_quality"]["notes"])
+    assert data["data_quality"]["overall"] != "good"
+    for lang, crowns in (("cs", "Kč"), ("en", "CZK")):
+        report = rule_based_report(result, lang)
+        text = json.dumps(report, ensure_ascii=False)
+        assert "EUR" in text and crowns not in text, lang
+    settings = get_settings()
+    before = settings.report.language
+    try:
+        for lang, crowns in (("cs", "Kč"), ("en", "CZK")):
+            settings.report.language = lang
+            html = report_html(result, settings)
+            assert "EUR" in html and crowns not in html, lang  # the key figures and the data quality line
+        assert "not converted" in html
+    finally:
+        settings.report.language = before
+
+
 def test_a_czech_file_has_no_currency_warning(nasty):
     result = run_pipeline(nasty["balance_sheet_only"], PipelineOptions(skip_report=True))
     assert not any("not Czech crowns" in w for w in result.warnings)
+    assert result.statements.metadata.currency == "CZK"
 
 
 @pytest.mark.parametrize(
@@ -139,7 +204,12 @@ def test_a_czech_file_has_no_currency_warning(nasty):
         ("v celých EUR", "EUR"),
         ("Částky v mil. PLN", "PLN"),
         ("Aktiva celkem (EUR)", "EUR"),
-        ("Total 1 250 €", "EUR"),
+        ("Částky v mil. €", "EUR"),
+        ("(v tis. €)", "EUR"),
+        ("in € thousand", "EUR"),
+        ("Total 1 250 €", None),  # a sign on its own proves nothing: OCR makes "€" of "č."
+        ("podle vyhlášky €. 500/2002 Sb.", None),
+        ("Vyhlášky č. 500/2002 Sb.", None),
         ("v celých tisících Kč", None),
         ("v tis. Kč, in CZK", None),
         ("Eurotunnel s.r.o. rozvaha", None),
@@ -163,6 +233,17 @@ def _raising(exc):
         raise exc
 
     return read_page
+
+
+def test_a_scan_without_tesseract_says_so_instead_of_no_statements(nasty, monkeypatch):
+    """CIPW-46 review: the locator skips scanned pages without Tesseract; nothing found must not read as "no
+    statements" (the app would ask for page numbers, which cannot help)."""
+    from src.extraction import locate
+
+    monkeypatch.setattr(locate.pytesseract, "image_to_string", _raising(pytesseract.TesseractNotFoundError()))
+    result = run_pipeline(nasty["blank_pages"], PipelineOptions(skip_report=True))
+    locate_stage = _stage(result, "locate")
+    assert result.failed and locate_stage.status == "error" and locate_stage.note == NO_TESSERACT
 
 
 def test_a_missing_tesseract_is_said_as_it_is(nasty, monkeypatch):

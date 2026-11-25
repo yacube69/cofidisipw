@@ -4,7 +4,8 @@ The LLM never sees the PDF, only this summary of verified data: company, key fig
 their reliability flags, bankruptcy scores, validation status and a data quality section. Everything here is
 computed without an LLM, so it can be tested, and the report can be checked against it (CIPW-17).
 
-All amounts are in CZK. Mock data never gets in: benchmarks from a stub stage are left out and said to be missing.
+All amounts are in the currency of `company.amounts_in` (CZK unless the statements are printed in another one).
+Mock data never gets in: benchmarks from a stub stage are left out and said to be missing.
 """
 
 from __future__ import annotations
@@ -191,12 +192,20 @@ def _data_quality(
         notes.append("a bankruptcy model could not be computed for the current year")
     elif any(s.flag == "unreliable" for s in scores):
         notes.append("a bankruptcy score is computed from doubtful values")
+    currency = fs.metadata.currency or "CZK"
+    if currency != "CZK":
+        notes.append(
+            f"the statements are in {currency}, not Czech crowns: every amount is in {currency}, not converted; "
+            "do not compare them with Czech companies in CZK"
+        )
     if fs.metadata.scope == "abbreviated":
         notes.append("abbreviated statements: fewer lines than a full statement")
     if not benchmarks["available"]:
         notes.append("no industry benchmarks: ratios are not compared with the industry")
     serious = bool(validation.errors) or all(s.score is None for s in scores)
-    doubtful = bool(flagged or unreliable or missing) or any(s.flag == "unreliable" for s in scores)
+    doubtful = bool(flagged or unreliable or missing or currency != "CZK") or any(
+        s.flag == "unreliable" for s in scores
+    )
     return {"overall": "poor" if serious else "limited" if doubtful else "good", "notes": notes}
 
 
@@ -220,7 +229,7 @@ def build_assessment_input(
             "statements": meta.scope,
             "accounting_standard": meta.accounting_standard,
             "currency": meta.currency,
-            "amounts_in": "CZK",
+            "amounts_in": meta.currency or "CZK",
         },
         "key_figures": _key_figures(fs),
         "ratios": _ratios(ratios, benchmarks),

@@ -26,6 +26,7 @@ import sys
 import time
 import traceback
 import uuid
+import warnings
 from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
@@ -35,7 +36,7 @@ from pathlib import Path
 import pymupdf
 import pytesseract
 
-from src.extraction.locate import locate_one_set
+from src.extraction.locate import TesseractMissing, locate_one_set
 from src.extraction.numbers import detect_currency, detect_format, detect_unit
 from src.extraction.parallel import pmap
 from src.extraction.parser import parse_statements
@@ -70,6 +71,7 @@ NOT_READ = {
 }
 
 
+NO_STATEMENTS = "no balance sheet or income statement found"  # the web app tells this message by its start
 NO_TESSERACT = (
     "Tesseract (the OCR program) was not found, so scanned pages cannot be read. Install Tesseract with the Czech "
     "language data, or set tesseract.cmd (TESSERACT_CMD); a PDF with a text layer needs no OCR"
@@ -121,6 +123,7 @@ def stage_locate(result: Result, ctx: Context) -> StageStatus:
 
     Group annual reports hold an individual and a consolidated set of statements: only one set is read (the
     `scope` option, individual by default), so their numbers are never mixed."""
+    skipped = False  # pages without a text layer that were left unread because Tesseract is missing
     if ctx.options.pages:
         n = ctx.doc.page_count
         outside = sorted({p for pages in ctx.options.pages.values() for p in pages if not 1 <= p <= n})
@@ -129,8 +132,13 @@ def stage_locate(result: Result, ctx: Context) -> StageStatus:
         result.pages = ctx.options.pages
     else:
         report: dict = {}
-        with _ocr_errors(ctx.settings):
+        with _ocr_errors(ctx.settings), warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
             result.pages, result.consolidation, other = locate_one_set(ctx.doc, ctx.options.scope, report)
+        for w in caught:  # what the locator warns about is shown as before, except the missing Tesseract (below)
+            if not issubclass(w.category, TesseractMissing):
+                warnings.warn_explicit(w.message, w.category, w.filename, w.lineno)
+        skipped = any(issubclass(w.category, TesseractMissing) for w in caught)
         ctx.notes["locate"] = f"{report.get('locator', '')} locator"
         if result.consolidation != ctx.options.scope and result.consolidation is not None:
             result.warnings.append(
@@ -141,9 +149,11 @@ def stage_locate(result: Result, ctx: Context) -> StageStatus:
             rest = "consolidated" if result.consolidation == "individual" else "individual"
             result.warnings.append(f"locate: the PDF also has {rest} statements (pages {pages}), not read")
     if not any(result.pages.values()):
+        if skipped:  # the scans could not be read, so nothing was found: entering page numbers cannot help
+            raise StageFailed(NO_TESSERACT)
         raise StageFailed(
-            "no balance sheet or income statement found. The PDF may not hold financial statements, or it is a scan "
-            "too poor to read. If you know where they are, enter the page numbers of the statements by hand"
+            f"{NO_STATEMENTS}. The PDF may not hold financial statements, or it is a scan too poor to read. If you "
+            "know where they are, enter the page numbers of the statements by hand"
         )
     if not ctx.options.pages and not result.pages.get("balance_sheet"):
         result.warnings.append("locate: no balance sheet found; enter its pages if the PDF has one")
@@ -185,6 +195,7 @@ def stage_parse(result: Result, ctx: Context) -> StageStatus:
         meta.ico = parts[0]
     currency = detect_currency("\n".join(pw.text for pw in result.page_words))
     if currency:
+        meta.currency = currency  # the report names it instead of "Kč" (inputs, fallback, PDF)
         result.warnings.append(
             f"parse: the statements seem to be in {currency}, not Czech crowns: the amounts are shown as CZK but are "
             f"in {currency} (ratios are not affected); do not compare them with Czech companies in CZK"

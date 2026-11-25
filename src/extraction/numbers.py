@@ -116,20 +116,24 @@ def detect_unit(text: str) -> int | None:
 
 
 _CURRENCIES = "eur|usd|gbp|pln|chf|huf|ron|sek|dkk|nok|cad|jpy|cny"
+_CUR = rf"(?:{_CURRENCIES}|€)"  # the sign counts like a code, but only where a code would stand
 _FOREIGN = re.compile(
     rf"(?:\b(?:v|in|ve|amounts in|castky v)\s*(?:cel\w*\s*)?"
-    rf"(?:tis\w*\.?\s*|mil\w*\.?\s*|thousand\s*|million\s*)?({_CURRENCIES})\b"
-    rf"|\b(?:tis\w*\.?|mil\w*\.?)\s*({_CURRENCIES})\b|\(\s*({_CURRENCIES})\s*\)|(€))"
+    rf"(?:tis\w*\.?\s*|mil\w*\.?\s*|thousand\s*|million\s*)?({_CUR})(?!\w)"
+    rf"|\b(?:tis\w*\.?|mil\w*\.?)\s*({_CUR})(?!\w)|\(\s*({_CUR})\s*\))"
 )
 
 
 def detect_currency(text: str) -> str | None:
-    """The code of a foreign currency the statements are printed in ("v tis. EUR", "in USD thousand", "(EUR)", "€"),
-    None for Czech crowns or when no currency is named. Fides reads amounts as crowns (CIPW edge cases)."""
+    """The code of a foreign currency the statements are printed in ("v tis. EUR", "in USD thousand", "(EUR)",
+    "v mil. €"), None for Czech crowns or when no currency is named. Fides reads amounts as crowns (CIPW edge cases).
+
+    A "€" on its own is not enough: OCR reads the "č." of "Vyhlášky č. 500/2002 Sb." as "€." (CIPW-46 review)."""
     m = _FOREIGN.search(_plain(text))
     if not m:
         return None
-    return "EUR" if m.group(4) else next(g for g in m.groups() if g).upper()
+    code = next(g for g in m.groups() if g)
+    return "EUR" if code == "€" else code.upper()
 
 
 def _date(y: str | int, m: str | int, d: str | int) -> date | None:

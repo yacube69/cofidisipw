@@ -38,7 +38,9 @@ You do not calculate and you do not decide the rating.
 
 One JSON object with verified data. It is everything you know about the company. It has these sections:
 
-* `company`: name, IČO, period ends, full or abbreviated statements. All amounts are in CZK.
+* `company`: name, IČO, period ends, full or abbreviated statements. `amounts_in` is the currency of all amounts:
+  CZK, unless the statements are printed in another currency. Then write that currency (for example EUR) wherever
+  these rules say CZK or Kč, and say in the data quality note that the statements are not in Czech crowns.
 * `key_figures`: main lines of the balance sheet and income statement for the current and the prior year, with the
   change in percent. `needs_review: true` means the value is doubtful.
 * `ratios`: each ratio with its formula, the value for both years and `change`. Units: `x` is a multiple, `%` is a

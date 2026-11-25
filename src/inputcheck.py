@@ -52,11 +52,15 @@ def _kind(head: bytes) -> str:
     return "a text file" if printable else "a file of another kind"
 
 
-def open_pdf(path: str | Path, settings: Settings | None = None, pages_given: bool = False) -> pymupdf.Document:
+def open_pdf(
+    path: str | Path, settings: Settings | None = None, pages_given: bool = False, max_mb: float | None = None
+) -> pymupdf.Document:
     """The open PDF; the caller closes it. Raises `InputRejected` for a missing, empty, non-PDF, damaged,
     password-protected, page-less or too long file. `pages_given`: the person entered the statement pages, so the
-    page limit (which protects the page locator) does not apply."""
+    page limit (which protects the page locator) does not apply. `max_mb`: the size limit of the caller, the app's
+    own (`api.max_upload_mb`); without it the limit of the command line (`input.max_mb`) applies."""
     settings = settings or get_settings()
+    limit_mb = max_mb if max_mb is not None else settings.input.max_mb
     path = Path(path)
     if not path.is_file():
         raise InputRejected(f"The file '{path.name}' was not found. Check the name and the folder and try again.")
@@ -64,8 +68,8 @@ def open_pdf(path: str | Path, settings: Settings | None = None, pages_given: bo
     if size == 0:
         raise InputRejected("The file is empty (0 bytes). The upload or the download probably failed: get the file "
                             "again and try again.")  # fmt: skip
-    if size > settings.input.max_mb * 2**20:
-        raise InputRejected(f"The file is {size / 2**20:.0f} MB, above the limit of {settings.input.max_mb} MB. Send "
+    if size > limit_mb * 2**20:
+        raise InputRejected(f"The file is {size / 2**20:.0f} MB, above the limit of {limit_mb:g} MB. Send "
                             "only the pages with the balance sheet and the income statement.")  # fmt: skip
     with path.open("rb") as f:
         head = f.read(HEAD)
@@ -75,7 +79,9 @@ def open_pdf(path: str | Path, settings: Settings | None = None, pages_given: bo
             "financial statements: export or save the document as PDF and try again."
         )
     try:
-        doc = pymupdf.open(path)
+        # from the bytes, not the path: a file that stays open cannot be deleted on Windows (the app's temporary
+        # folder), and a damaged PDF would end as a server error there
+        doc = pymupdf.open(stream=path.read_bytes(), filetype="pdf")
     except Exception as exc:  # a PDF that stops before its end, a broken structure
         raise InputRejected("The PDF is damaged and cannot be opened (the download may have stopped half way). "
                             "Download or export it again and try again.") from exc  # fmt: skip

@@ -295,7 +295,7 @@ def analyse(
         path.write_bytes(pdf)
         override = pages if any(pages.values()) else None
         try:  # a clear message (what happened, what to do) before any work is done
-            open_pdf(path, SETTINGS, pages_given=bool(override)).close()
+            open_pdf(path, SETTINGS, pages_given=bool(override), max_mb=SETTINGS.api.max_upload_mb).close()
         except NotAPdf as exc:
             raise HTTPException(415, str(exc)) from exc
         except InputRejected as exc:

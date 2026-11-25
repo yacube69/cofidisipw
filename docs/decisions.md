@@ -2,6 +2,17 @@
 
 Log of project decisions. Newest first. Format: date, decision, reason.
 
+## 2026-11-25 — Review of the lead on CIPW-46 (PR #113): four points and two advices
+
+- **A lone "€" is not a currency (`detect_currency`):** OCR reads the "č." of "Vyhlášky č. 500/2002 Sb." as "€.", so Czech statements were flagged as EUR (2 of 4 flagged files in a full run were wrong). "€" now counts like the codes, only after "v tis.", "v mil.", "in …" or in brackets. Test: "vyhlášky €. 500/2002 Sb." has no currency.
+- **Statements in another currency are never shown as crowns:** the currency found is kept (`statements.metadata.currency`). The AI report gets `amounts_in` with it and a data quality note (overall at most "limited"); the prompt says to write that currency instead of CZK/Kč. The rule-based assessment, the rating reasoning, the PDF texts and the review pack name it too (`texts.localize`), and the data quality section of the PDF says that the amounts are not converted. Not done: conversion to crowns, and the web app's own labels (the new app, CIPW-65).
+- **A scan without Tesseract:** the locator skips scanned pages when Tesseract is missing (`TesseractMissing`); when nothing is found and pages were skipped, the stage fails with the Tesseract message, not with "no statements" (entering page numbers cannot help then).
+- **A damaged PDF on Windows:** `open_pdf` opens from the bytes (`pymupdf.open(stream=…)`), so no file stays open and the temporary folder of the upload can be deleted.
+- **Two limits, kept apart:** the app passes its own `api.max_upload_mb` to `open_pdf`; `input.max_mb` is the limit of the command line only.
+- **The panel that enters pages** recognises the message by its start; the start is now a constant (`NO_STATEMENTS`) and a test compares it with the web source. The panel moves to the new app (CIPW-65) with the merge.
+- **Found with the real model (Mistral Medium 3.5):** the number check rejected a correct "6,8 %" in "assets fell by 0,7 % and revenue by 6,8 %", because the fall word lay before the previous number; the sign words are now read over the 40 characters before a number even when they hold another number.
+- **Affected tasks:** CIPW-46, CIPW-17.
+
 ## 2026-11-24 — Edge cases: files Fides has never seen
 
 - **One door for the file (`src/inputcheck.py`):** `open_pdf` refuses a missing, empty, too large, non-PDF (by its first bytes, not its name), damaged, password-protected, page-less or too long PDF with a message that says what happened and what to do. `run_pipeline` turns it into a failed result (stage `locate` in error, the rest skipped), so the command line, the batch and the saved results behave as for any other failure; the web app answers 415 or 422 with the same text before doing any work.

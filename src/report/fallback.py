@@ -21,6 +21,7 @@ from typing import Any
 from src.report.inputs import assessment_input_from_result
 from src.report.pdf import LABELS, number, ratio_value
 from src.report.rating import RatingConfig, rate
+from src.report.texts import localize
 from src.result import Result
 from src.settings import get_settings
 
@@ -64,8 +65,9 @@ def rule_based_report(result: Result, lang: str = "cs", rating_config: RatingCon
     """The assessment by fixed rules; the rating and its reasoning come from `rate()` with `rating_config`, by
     default the app's (`report.rating` of the settings), so every caller rates the same."""
     rating_config = rating_config or get_settings().report.rating
-    t, labels = TEXT[lang], LABELS[lang]
     fs = result.statements
+    currency = fs.metadata.currency
+    t, labels = localize(TEXT[lang], currency), localize(LABELS[lang], currency)
     lights = {k: (v or {}).get("light") for k, v in ((result.benchmarks or {}).get("ratios") or {}).items()}
     ratios = {r.key: r for r in (result.ratios.ratios if result.ratios else [])}
 
