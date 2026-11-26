@@ -337,7 +337,7 @@ def test_a_model_removed_from_models_does_not_break_the_input():
 
 def test_the_prompt_the_pipeline_records_exists_and_has_its_placeholder():
     text = generate.PROMPT_PATH.read_text(encoding="utf-8")
-    assert generate.PROMPT_PATH.name == "assessment_v8.md" and text.count("{{LANGUAGE}}") == 2
+    assert generate.PROMPT_PATH.name == "assessment_v9.md" and text.count("{{LANGUAGE}}") == 2
     for section in ("key_figures", "ratios", "bankruptcy", "benchmarks", "validation", "data_quality", "rating"):
         assert f"`{section}`" in text
 

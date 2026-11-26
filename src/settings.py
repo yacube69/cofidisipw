@@ -165,6 +165,15 @@ class ReportSettings(BaseModel):
                       "repository; '' = the name in the primary colour.")
 
 
+class InputSettings(BaseModel):
+    """What a file may be before Fides reads it (`src/inputcheck.py`)."""
+
+    max_pages: int = Field(
+        400, gt=0, description="Longest PDF the page locator searches; longer: the pages must be entered."
+    )
+    max_mb: int = Field(100, gt=0, description="Largest file the command line reads (the app: api.max_upload_mb).")
+
+
 class ApiSettings(BaseModel):
     max_upload_mb: int = Field(60, gt=0)
     max_results: int = Field(20, gt=0, description="Results kept in memory by the API (the rest is in storage).")
@@ -224,6 +233,7 @@ class Settings(BaseSettings):
     tesseract: TesseractSettings = Field(default_factory=TesseractSettings)
     llm: LlmSettings = Field(default_factory=LlmSettings)
     report: ReportSettings = Field(default_factory=ReportSettings)
+    input: InputSettings = Field(default_factory=InputSettings)
     api: ApiSettings = Field(default_factory=ApiSettings)
     auth: AuthSettings = Field(default_factory=AuthSettings)
     storage: StorageSettings = Field(default_factory=StorageSettings)

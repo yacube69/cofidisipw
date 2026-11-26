@@ -174,14 +174,14 @@ def _since_profit(words: str) -> str:
     return words[ends[-1].end() :] if ends else words
 
 
-def _sign_ok(signs: set[int], printed_negative: bool, before: str, after: str, amount: bool) -> bool:
+def _sign_ok(signs: set[int], printed_negative: bool, before: str, after: str, amount: bool, wide: str = "") -> bool:
     """The sign of a number that was found. What is checked, and what is not:
 
     * printed with a minus: the input must have a negative number there;
     * a figure that is only negative in the input (a loss, negative equity, a fall): the words around it (the 40
-      characters before it, and a few after it in its clause: "13.7 % lower", "o 13,7 % nižší") must say so
-      (loss, negative, fell, ...) or it must be printed with a minus: "a profit of 396.01 million" for a loss of
-      396 011 000 is wrong;
+      characters before it, even when they hold another number: "assets fell by 0.7 % and revenue by 6.8 %"; and
+      a few after it in its clause: "13.7 % lower", "o 13,7 % nižší") must say so (loss, negative, fell, ...) or
+      it must be printed with a minus: "a profit of 396.01 million" for a loss of 396 011 000 is wrong;
     * an amount that is only positive in the input, after the word loss in its own clause (a comma, a full stop or
       a profit word ends it: "a loss, this year a profit of 15 billion"): wrong. Other uses of the sign words with a
       positive figure ("a decline in revenue to 5 million") are not judged: the limit of a check by words.
@@ -192,7 +192,7 @@ def _sign_ok(signs: set[int], printed_negative: bool, before: str, after: str, a
         return -1 in signs
     own_before, own_after = _own_words(before, after)
     if signs == {-1}:  # lenient: a word of the 40 characters before is enough, a false warning wastes time
-        return bool(_NEGATIVE.search(before) or _NEGATIVE.search(own_after))
+        return bool(_NEGATIVE.search(wide or before) or _NEGATIVE.search(own_after))
     return not (amount and signs == {1} and _LOSS.search(_since_profit(own_before)))
 
 
@@ -210,6 +210,7 @@ def check_numbers(report: dict[str, Any], data: dict[str, Any], allowed: Iterabl
         for match in _NUMBER.finditer(text):
             token = match.group(0).strip()
             before, after = text[max(end, match.start() - _CONTEXT) : match.start()], text[match.end() :]
+            wide = text[max(0, match.start() - _CONTEXT) : match.start()]  # also what lies before the last number
             end = match.end()
             parsed = _parse(token)
             if parsed is None:
@@ -220,7 +221,7 @@ def check_numbers(report: dict[str, Any], data: dict[str, Any], allowed: Iterabl
                 continue
             if value == int(value) and decimals == 0 and int(value) in SMALL_WHOLE and not _has_unit(after):
                 continue
-            if not _verified(value, decimals, negative, before, after, amounts, percents, plain):
+            if not _verified(value, decimals, negative, before, after, amounts, percents, plain, wide):
                 if token not in unverified:
                     unverified.append(token)
     return {"numbers_found": found, "unverified": unverified, "passed": not unverified}
@@ -232,19 +233,27 @@ def _has_unit(after: str) -> bool:
 
 
 def _verified(
-    value: float, decimals: int, negative: bool, before: str, after: str, amounts: Known, percents: Known, plain: Known
+    value: float,
+    decimals: int,
+    negative: bool,
+    before: str,
+    after: str,
+    amounts: Known,
+    percents: Known,
+    plain: Known,
+    wide: str = "",
 ) -> bool:
     scale = next((s for pattern, s in _SCALE_WORDS if pattern.match(after)), None)
     if scale is not None:  # an amount in the scale the word says
         signs = _matches(amounts, value, decimals, scale)
-        return signs is not None and _sign_ok(signs, negative, before, after, amount=True)
+        return signs is not None and _sign_ok(signs, negative, before, after, amount=True, wide=wide)
     if _CURRENCY.match(after):  # an amount in full
         signs = _matches(amounts, value, decimals)
-        return signs is not None and _sign_ok(signs, negative, before, after, amount=True)
+        return signs is not None and _sign_ok(signs, negative, before, after, amount=True, wide=wide)
     if _PERCENT.match(after):  # a percentage: only the percentages of the input
         signs = _matches(percents, value, decimals)
-        return signs is not None and _sign_ok(signs, negative, before, after, amount=False)
+        return signs is not None and _sign_ok(signs, negative, before, after, amount=False, wide=wide)
     signs = _matches(plain, value, decimals)
     if signs is None and decimals == 0 and value >= 1000:  # an amount in full without its currency
         signs = _matches(amounts, value, decimals)
-    return signs is not None and _sign_ok(signs, negative, before, after, amount=False)
+    return signs is not None and _sign_ok(signs, negative, before, after, amount=False, wide=wide)

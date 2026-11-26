@@ -75,7 +75,7 @@ A wrong correction is put right by correcting the value again; the audit keeps b
 | `GET /api/samples` | saved samples (open without OCR), each with its file and summary |
 | `GET /api/dictionary` | line items: key, code, Czech label, English name |
 | `GET /api/company/{ico}` | the company in ARES (name, legal form, address, CZ-NACE, size; `docs/ares.md`), 404 with the reason when unknown |
-| `POST /api/analyse` | PDF (form field `file`, optional `scope` = individual / consolidated, `balance_sheet_pages` and `income_statement_pages` such as `75-76`, which replace the page locator) → result view |
+| `POST /api/analyse` | PDF (a file that cannot be opened is refused with 415 or 422 and a message, see `docs/pipeline.md`, "Files that cannot be read"; form field `file`, optional `scope` = individual / consolidated, `balance_sheet_pages` and `income_statement_pages` such as `75-76`, which replace the page locator) → result view |
 | `GET /api/results/{id}` | result view: `Result` without `page_words`, plus `id`, `page_sizes` (PDF points), `stubbed_stages` and `limits` (the limits of the ratios and the zones of the models, for the charts) |
 | `GET /api/results/{id}/pages/{page}` | page image (JPEG, 144 dpi) |
 | `GET /api/results/{id}/export` | full `Result` JSON as a download |

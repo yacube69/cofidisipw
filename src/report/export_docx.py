@@ -18,7 +18,7 @@ from docx.shared import Cm, Pt, RGBColor
 
 from src.report.generate import ReportRun
 from src.report.tables import figure_tables
-from src.report.texts import period_date, texts
+from src.report.texts import localize, period_date, texts
 
 FONT = "Calibri"
 NAVY, BLUE, GRAY, TEXT, LINE, ZEBRA = "17324D", "2F6690", "6B7785", "262626", "D0D7DE", "F5F8FB"
@@ -205,8 +205,8 @@ def _table(document: Any, header: list[str], rows: list[list[str]], model_table:
 
 
 def _company(document: Any, run: ReportRun, data: dict[str, Any]) -> None:
-    t = texts(run.language)
     company = data["company"]
+    t = localize(texts(run.language), company.get("amounts_in"))
     title = (
         f"{company['name'] or t['no_company']} (IČO {company['ico'] or '?'}), "
         f"{t['period_ending']} {period_date(run.language, company['period_end'])}"
