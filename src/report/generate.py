@@ -141,10 +141,14 @@ def prompt_version(path: Path = PROMPT_PATH) -> str:
     return file_version(path)
 
 
-def user_message(data: dict[str, Any], decision: RatingDecision) -> str:
-    """The assessment input with the rule-based rating added, as JSON."""
+def user_message(data: dict[str, Any], decision: RatingDecision, feedback: str | None = None) -> str:
+    """The assessment input with the rule-based rating added, as JSON. `feedback`: the note of the second request
+    when numbers of the first report were not in the data (CIPW-17, `run_with_retry` in src/report/numbercheck.py)."""
     rating = {"value": decision.value, "rules": decision.rules, "reasoning": decision.reasoning}
-    return json.dumps({**data, "rating": rating}, ensure_ascii=False, indent=1)
+    message: dict[str, Any] = {**data, "rating": rating}
+    if feedback:
+        message["correction_request"] = feedback
+    return json.dumps(message, ensure_ascii=False, indent=1)
 
 
 # ---------------------------------------------------------------------------------------------- the report
@@ -206,11 +210,12 @@ def generate_report(
     worsening_pct: float = 20.0,
     rating_config: RatingConfig | None = None,
     recommendation_config: RecommendationConfig | None = None,
+    feedback: str | None = None,
 ) -> ReportRun:
     """Ask the model and return the validated report. Errors are recorded in `run.error`, not raised.
 
     `ask` is `src.llm.ask_json` on `settings.llm` unless a script passes its own (the free-key flag of
-    scripts/generate_reports.py, the fakes of the tests)."""
+    scripts/generate_reports.py, the fakes of the tests). `feedback` is the note of the one retry of CIPW-17."""
     settings = settings or get_settings()
     decision = decision or rate(data, rating_config, language)
     run = ReportRun(
@@ -227,7 +232,7 @@ def generate_report(
             ask or default_ask(settings),
             settings,
             build_prompt(language, prompt_path, worsening_pct),
-            user_message(data, decision),
+            user_message(data, decision, feedback),
         )
         run.report = AssessmentReport.model_validate(_clean(run.raw, language))
         _apply_rules_rating(run.report, decision, run)

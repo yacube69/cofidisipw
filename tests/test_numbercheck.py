@@ -1,8 +1,10 @@
 """CIPW-17: the number check of an AI report (src/report/numbercheck.py)."""
 
+from dataclasses import dataclass
+
 import pytest
 
-from src.report.numbercheck import check_numbers
+from src.report.numbercheck import check_numbers, check_report, retry_note, run_with_retry
 
 DATA = {
     "company": {"name": "Mondi Štětí a.s. 2025", "period_end": "2025-12-31"},
@@ -168,3 +170,138 @@ def test_every_text_field_is_read_but_not_the_recommendation():
 
 def test_a_report_without_numbers_has_nothing_unverified():
     assert check_numbers({"summary": "Fine."}, DATA) == {"numbers_found": 0, "unverified": [], "passed": True}
+
+
+# ------------------------------------------------------------------------------------------------ CIPW-17: positions
+
+
+def test_a_flagged_number_has_its_field_and_its_place_in_the_text():
+    report = {
+        "summary": "Assets 29.46 billion CZK.",
+        "risks": ["Fine.", "The equity ratio is 83,4 % of assets."],
+        "rating": {"reasoning": "x"},
+    }
+    result = check_report(report, DATA)
+    assert result["passed"] is False and result["status"] == "contains_unverified_numbers"
+    (flag,) = result["flagged"]
+    assert flag["field"] == "risks[1]" and flag["text"] == "83,4"
+    assert report["risks"][1][flag["start"] : flag["end"]] == "83,4"
+
+
+def test_the_place_of_a_number_printed_with_a_minus_includes_the_minus():
+    text = "Equity of -176.52 million CZK."
+    (flag,) = check_report(_report(text), DATA)["flagged"]
+    assert text[flag["start"] : flag["end"]] == "-176.52"
+
+
+def test_the_same_wrong_number_twice_is_listed_once_and_flagged_twice():
+    result = check_report(_report("The share is 83,4 %.", "Again 83,4 %."), DATA)
+    assert result["unverified"] == ["83,4"] and len(result["flagged"]) == 2
+    assert result["flagged"][0]["start"] != result["flagged"][1]["start"]
+
+
+def test_a_correct_report_has_status_ok_and_nothing_flagged():
+    result = check_report(_report("Equity is 176.52 million CZK."), DATA)
+    assert result["status"] == "ok" and result["flagged"] == [] and result["passed"] is True
+
+
+def test_check_report_adds_to_check_numbers_and_changes_nothing_in_it():
+    report = _report("Equity 176.52 million CZK, equity ratio 83,4 %.")
+    full = check_report(report, DATA)
+    assert check_numbers(report, DATA) == {key: full[key] for key in ("numbers_found", "unverified", "passed")}
+
+
+def test_a_report_object_is_checked_like_its_dict():
+    class Model:
+        def model_dump(self, mode="python"):
+            return _report("Equity 190.4 million CZK.")
+
+    assert check_report(Model(), DATA)["unverified"] == ["190.4"]
+
+
+def test_an_amount_in_thousands_is_what_the_statement_prints():
+    # total assets 29 460 000 000 CZK are printed 29 460 000 (tis. Kč); the loss 396 011 000 is 396 011
+    assert _unverified("Total assets are 29 460 000.") == []
+    assert _unverified("Total assets are 29\u00a0460\u00a0000.") == []
+    assert _unverified("Total assets are 29 460 500.") == ["29 460 500"]  # not within a thousand of any figure
+    assert _unverified("A loss of 396 011.") == []
+    assert _unverified("A profit of 396 011.") == ["396 011"]  # the sign still counts
+
+
+# ------------------------------------------------------------------------------------------------ CIPW-17: the retry
+
+
+@dataclass
+class FakeRun:
+    report: dict | None
+    ok: bool = True
+
+
+def _check(run: FakeRun) -> dict:
+    return check_report(run.report, DATA)
+
+
+def _generator(*runs: FakeRun):
+    notes: list[str | None] = []
+    queue = list(runs)
+
+    def generate(note: str | None) -> FakeRun:
+        notes.append(note)
+        return queue.pop(0)
+
+    generate.notes = notes
+    return generate
+
+
+GOOD = _report("Equity is 176.52 million CZK.")
+BAD = _report("Equity is 190.4 million CZK.")
+
+
+def test_a_correct_report_is_not_written_again():
+    generate = _generator(FakeRun(GOOD))
+    result = run_with_retry(generate, _check)
+    assert result.first_try_ok is True and result.retried is False and generate.notes == [None]
+
+
+def test_a_flagged_report_is_written_once_more_with_a_note():
+    bad, good = FakeRun(BAD), FakeRun(GOOD)
+    generate = _generator(bad, good)
+    result = run_with_retry(generate, _check)
+    assert result.run is good and result.first_run is bad and result.check["status"] == "ok"
+    assert result.first_try_ok is False and result.retried is True and result.first_unverified == ["190.4"]
+    note = generate.notes[1]
+    assert note is not None and "190.4" in note and "summary" in note
+
+
+def test_there_is_only_one_retry():
+    generate = _generator(
+        FakeRun(_report("Equity 190.4 million.")), FakeRun(_report("Equity 191 million.")), FakeRun(GOOD)
+    )
+    result = run_with_retry(generate, _check)
+    assert len(generate.notes) == 2  # the third answer is never asked for
+    assert result.check["status"] == "contains_unverified_numbers" and result.check["unverified"] == ["191"]
+
+
+def test_the_report_with_fewer_flagged_numbers_stays():
+    first = FakeRun(BAD)
+    worse = FakeRun(_report("Equity is 190.4 million CZK and the share is 83,4 %."))
+    result = run_with_retry(_generator(first, worse), _check)
+    assert result.run is first and result.retried is True
+
+
+def test_a_failed_retry_keeps_the_first_report_flagged():
+    first = FakeRun(BAD)
+    result = run_with_retry(_generator(first, FakeRun(None, ok=False)), _check)
+    assert result.run is first and result.check["passed"] is False and result.retried is True
+
+
+def test_a_failed_first_call_is_neither_checked_nor_repeated():
+    generate = _generator(FakeRun(None, ok=False))
+    result = run_with_retry(generate, _check)
+    assert result.check is None and result.first_try_ok is None and result.retried is False
+    assert len(generate.notes) == 1
+
+
+def test_the_note_names_the_numbers_and_where_they_are():
+    note = retry_note(check_report(_report("Equity 190.4 million, ratio 83,4 %."), DATA))
+    assert "190.4" in note and "83,4" in note and "summary" in note and "not in the input data" in note

@@ -95,6 +95,59 @@ def test_an_invented_number_is_reported_by_the_check(tiny_pdf, monkeypatch, llm_
     assert {s.stage: s.status for s in result.stages}["check_numbers"] == "ok"
 
 
+def test_a_correct_report_is_written_once(tiny_pdf, monkeypatch, llm_settings):
+    llm_settings.report.language = "en"
+    ask = FakeAsk(_answer("Short."))
+    _connect(monkeypatch, llm_settings, ask)
+    result = run_pipeline(tiny_pdf)
+    assert len(ask.calls) == 1 and "correction_request" not in str(ask.calls[0])
+    check = result.number_check
+    assert check["passed"] and check["status"] == "ok" and check["flagged"] == []
+    assert check["passed_first_try"] is True and check["retried"] is False
+
+
+def test_an_invented_number_makes_the_report_be_written_again_once(tiny_pdf, monkeypatch, llm_settings):
+    """CIPW-17: the second call carries a note naming the number; the corrected report is the one that stays."""
+    llm_settings.report.language = "en"
+    ask = _Sequence(_answer("Equity ratio is 83.4 %."), _answer("Short."), cost=0.01)
+    _connect(monkeypatch, llm_settings, ask)
+    result = run_pipeline(tiny_pdf)
+    assert len(ask.calls) == 2
+    assert "correction_request" not in str(ask.calls[0])
+    assert "correction_request" in str(ask.calls[1]) and "83.4" in str(ask.calls[1])
+    assert result.report["summary"] == "Short."
+    check = result.number_check
+    assert check["passed"] and check["status"] == "ok"
+    assert check["passed_first_try"] is False and check["retried"] is True and check["first_unverified"] == ["83.4"]
+    assert result.llm_usage.cost_usd == pytest.approx(0.02)  # both calls were paid
+    assert any(w.startswith("check_numbers: not in the data (83.4)") for w in result.warnings)
+
+
+def test_numbers_that_stay_wrong_after_the_retry_are_marked_with_their_place(tiny_pdf, monkeypatch, llm_settings):
+    llm_settings.report.language = "en"
+    ask = _Sequence(_answer("Equity ratio is 83.4 %."), _answer("Equity ratio is 84.1 %."), cost=0.01)
+    _connect(monkeypatch, llm_settings, ask)
+    result = run_pipeline(tiny_pdf)
+    assert len(ask.calls) == 2  # never a third
+    check = result.number_check
+    assert check["passed"] is False and check["status"] == "contains_unverified_numbers"
+    assert check["unverified"] == ["84.1"] and check["passed_first_try"] is False and check["retried"] is True
+    (flag,) = check["flagged"]
+    assert flag["field"] == "summary" and result.report["summary"][flag["start"] : flag["end"]] == "84.1"
+
+
+def test_the_retry_counts_against_the_cost_cap_of_the_report(tiny_pdf, monkeypatch, llm_settings):
+    llm_settings.llm.max_cost_usd = 0.50
+    llm_settings.report.language = "en"
+    ask = FakeAsk(_answer("Equity ratio is 83.4 %."), cost=0.60)  # above the cap with the first call alone
+    monkeypatch.setattr("src.pipeline.get_settings", lambda: llm_settings)
+    monkeypatch.setattr(generate, "ask_json", lambda system, user, settings, max_tokens: ask(system, user))
+    result = run_pipeline(tiny_pdf)
+    assert len(ask.calls) == 1  # the second call would have been a second 0.60: refused before it was sent
+    assert result.number_check["passed"] is False and result.number_check["retried"] is True
+    assert result.report["summary"] == "Equity ratio is 83.4 %."  # the first report stays, flagged
+
+
 def test_a_failing_model_falls_back_to_the_rules_and_the_run_goes_on(tiny_pdf, monkeypatch, llm_settings):
     def broken(system, user):
         raise ConnectionError("the server is down")
@@ -218,6 +271,7 @@ def test_a_changed_amount_replaces_the_ai_report_with_the_rules_and_clears_its_a
 
 def test_confirming_a_value_keeps_the_ai_report_the_person_paid_for(tiny_pdf, monkeypatch, llm_settings):
     result, ask = _ai_result(tiny_pdf, monkeypatch, llm_settings, "Assets are 987.65 billion CZK.")
+    calls = len(ask.calls)  # 2: the report with an invented number is written once more (CIPW-17)
     model, prompt, text = result.audit.model, result.audit.prompt_version, result.report["summary"]
     fixed = correct(result, "total_assets", "current", result.statements.get("total_assets"), settings=llm_settings)
     assert fixed.audit.corrections[-1].reason == "confirmed"
@@ -226,7 +280,7 @@ def test_confirming_a_value_keeps_the_ai_report_the_person_paid_for(tiny_pdf, mo
     assert fixed.report["recommendation"]["level"]  # made again from the numbers, by the code
     assert fixed.number_check is not None and "987.65" in fixed.number_check["unverified"]  # checked again
     assert {s.stage: s.note for s in fixed.stages}["report"].endswith("the AI report stays")
-    assert len(ask.calls) == 1  # and no new call
+    assert len(ask.calls) == calls  # and no new call
     # the flags changed since the model wrote its note: the report says so, once
     assert fixed.report["data_quality_note"].endswith("may be out of date.")
     again = correct(fixed, "equity", "current", fixed.statements.get("equity"), settings=llm_settings)
