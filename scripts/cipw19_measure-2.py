@@ -45,6 +45,57 @@ def render_pages(pdf, page_numbers, evidence, tag):
             pdf[page_number - 1].get_pixmap(dpi=180, alpha=False).save(str(target))
 
 
+def summarize(rows):
+    """Aggregate counts first so every financial value has equal weight."""
+    def total(key):
+        return sum(row[key] for row in rows if row[key] is not None)
+
+    def ratio(n, d):
+        return n / d if d else None
+
+    fields = total("fields")
+    pipeline_times = [row["pipeline_no_ai_seconds"] for row in rows if row["pipeline_exit_code"] == 0]
+    return {
+        "files": len(rows),
+        "fields": fields,
+        "values_found": total("values_found"),
+        "value_found_share": ratio(total("values_found"), fields),
+        "correct_after": total("correct_after"),
+        "accuracy_after": ratio(total("correct_after"), fields),
+        "accuracy_before": ratio(total("correct_before"), fields),
+        "silent_wrong": total("silent_wrong"),
+        "flagged_wrong": total("flagged_wrong"),
+        "missing": total("missing"),
+        "missing_zeros": total("missing_zeros"),
+        "checks_before": total("checks_before"),
+        "failed_before": total("failed_before"),
+        "checks_after": total("checks_after"),
+        "failed_after": total("failed_after"),
+        "validation_pass_rate_before": ratio(
+            total("checks_before") - total("failed_before"), total("checks_before")
+        ),
+        "validation_pass_rate_after": ratio(total("checks_after") - total("failed_after"), total("checks_after")),
+        "ocr_mean_word_confidence": ratio(total("ocr_confidence_sum"), total("ocr_confidence_count")),
+        "ocr_word_count": total("ocr_confidence_count"),
+        "extraction_validation_mean_seconds": ratio(total("extraction_validation_seconds"), len(rows)),
+        "pipeline_no_ai_mean_seconds": ratio(sum(pipeline_times), len(pipeline_times)),
+        "pipeline_successful_files": len(pipeline_times),
+        "value_found_definition": "Share of non-null ground truth values found, including incorrect readings.",
+        "pipeline_timing_definition": (
+            "fresh CLI invocation, includes startup, no AI; timings depend on hardware and cache"
+        ),
+    }
+
+
+def grouped_summary(rows, key):
+    """Keep the source and statement-format breakdowns separate."""
+    groups = {}
+    for row in rows:
+        group = row[key] or "unknown"
+        groups.setdefault(group, []).append(row)
+    return {group: summarize(items) for group, items in sorted(groups.items())}
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--full-pipeline", action="store_true")
@@ -100,9 +151,13 @@ def main():
                             render_pages(pdf, [field.page] if field.page else gt.pages.get(field.statement, []),
                                          evidence, path.stem + "_missing_zero")
                 row = {
-                    "file": gt.file, "scope": str(gt.scope),
+                    "file": gt.file, "scope": getattr(gt.scope, "value", gt.scope),
                     "source": "ocr" if ocr else "text",
                     "fields": len(fields),
+                    "values_found": sum(f.actual is not None for f in fields),
+                    "value_found_share": (
+                        sum(f.actual is not None for f in fields) / len(fields) if fields else None
+                    ),
                     "correct_before": sum(f.correct for f in before_fields),
                     "correct_after": sum(f.correct for f in fields),
                     "silent_wrong": sum(f.outcome == "wrong" for f in fields),
@@ -114,7 +169,6 @@ def main():
                     "ocr_pages": len(ocr), "ocr_confidence_count": len(confidences),
                     "ocr_confidence_sum": sum(confidences),
                     "ocr_mean_confidence": sum(confidences) / len(confidences) if confidences else None,
-                    "matched_logged_rows": len(log.matched), "unmatched_logged_rows": len(log.unmatched),
                     "extraction_validation_seconds": round(extraction_seconds, 3),
                     "reread_seconds": rr.seconds,
                     "pipeline_no_ai_seconds": None, "pipeline_exit_code": None,
@@ -140,39 +194,13 @@ def main():
         finally:
             ev.CACHE = original_cache
 
-    def total(key):
-        return sum(r[key] for r in results if r[key] is not None)
-
-    def ratio(n, d):
-        return n / d if d else None
-
-    measured_pipeline = [r["pipeline_no_ai_seconds"] for r in results if r["pipeline_exit_code"] == 0]
-    summary = {
-        "files_requested": len(gt_paths), "files_completed": len(results),
-        "fields": total("fields"), "correct_after": total("correct_after"),
-        "accuracy_after": ratio(total("correct_after"), total("fields")),
-        "accuracy_before": ratio(total("correct_before"), total("fields")),
-        "silent_wrong": total("silent_wrong"), "flagged_wrong": total("flagged_wrong"),
-        "missing": total("missing"), "missing_zeros": total("missing_zeros"),
-        "checks_before": total("checks_before"), "failed_before": total("failed_before"),
-        "checks_after": total("checks_after"), "failed_after": total("failed_after"),
-        "validation_pass_rate_before": ratio(total("checks_before")-total("failed_before"), total("checks_before")),
-        "validation_pass_rate_after": ratio(total("checks_after")-total("failed_after"), total("checks_after")),
-        "ocr_mean_word_confidence": ratio(total("ocr_confidence_sum"), total("ocr_confidence_count")),
-        "ocr_word_count": total("ocr_confidence_count"),
-        "parser_logged_row_match_share": ratio(
-            total("matched_logged_rows"), total("matched_logged_rows") + total("unmatched_logged_rows")
-        ),
-        "parser_match_definition": (
-            "matched/(matched+unmatched) in ParseLog; numeric candidates that were logged, not all printed lines"
-        ),
-        "extraction_validation_mean_seconds": ratio(total("extraction_validation_seconds"), len(results)),
-        "pipeline_no_ai_mean_seconds": ratio(sum(measured_pipeline), len(measured_pipeline)),
-        "pipeline_successful_files": len(measured_pipeline),
-        "pipeline_timing_definition": (
-            "fresh CLI invocation, includes startup, no AI; timings depend on hardware and cache"
-        ),
-    }
+    summary = summarize(results)
+    summary.update({
+        "files_requested": len(gt_paths),
+        "files_completed": len(results),
+        "by_source": grouped_summary(results, "source"),
+        "by_scope": grouped_summary(results, "scope"),
+    })
     payload = {"versions": used, "git_commit_if_available": commit, "summary": summary,
                "files": results, "errors": errors}
     (out / "metrics.json").write_text(json.dumps(payload, indent=2, default=str), encoding="utf-8")
