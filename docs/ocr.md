@@ -96,6 +96,9 @@ The same scan is read a little differently by another version of Tesseract. **Co
 
 How it got there (the same ground truth, each time in the image, the last column on a developer's computer with Tesseract 5.4.0 for Windows):
 
+docker compose build
+docker compose run --rm fides python scripts/measure_cipw19.py
+
 | | Tesseract 5.5.0, parser before | 5.5.0, parser now | **5.5.4, parser now** | developer's computer before |
 | --- | --- | --- | --- | --- |
 | values correct | 95.1 % | 95.7 % | **96.2 %** | 96.1 % |
@@ -182,5 +185,3 @@ python -m src.extraction.reading data/raw/26161516_2025_statement.pdf 20
 
 writes `outputs/ocr/<file>_p20.json` and a PNG with every word box (green = confidence ≥ 70, red below).
 
-docker compose build
-docker compose run --rm fides python scripts/measure_cipw19.py
