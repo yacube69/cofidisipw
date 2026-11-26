@@ -181,3 +181,35 @@ python -m src.extraction.reading data/raw/26161516_2025_statement.pdf 20
 ```
 
 writes `outputs/ocr/<file>_p20.json` and a PNG with every word box (green = confidence ≥ 70, red below).
+
+## Issue
+
+CIPW-19 – Delivery Evaluation
+
+What changed
+
+Added an evaluation script for all 15 ground truth files.
+
+Added extraction accuracy and the share of values found.
+
+Added separate results for digital and scanned documents, and full and abbreviated statements.
+
+Added OCR confidence and validation results before and after the re-read.
+
+Added processing time measurements.
+
+Added offline mode for comparable pipeline times.
+
+Added evidence exports for the failure analysis.
+
+Improved Docker commit detection and UTF-8 compatibility.
+
+## Testing
+
+The previous version was successfully tested by Jakub on all 15 ground truth files. The extraction results matched the existing evaluation script.
+
+The updated version was checked for Python syntax, line lengths and grouping calculations. A new CI and Docker test is still required.
+
+The official Docker accuracy is 96.2%, with one silent error, 13 wrong but flagged values and 39 missing values.
+
+All exported screenshots must be checked for personal information before being used in the presentation.
