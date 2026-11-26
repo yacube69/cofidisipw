@@ -7,7 +7,7 @@
     python scripts/generate_reports.py --pack                         # no call: all saved reports in one page
 
 The input of each company is built from the verified ground truth (`scripts/build_assessment_inputs.py`), the rating
-comes from the rules (`src/report/rating.py`, a proposal), the LLM writes the text (`prompts/assessment_v8.md`).
+comes from the rules (`src/report/rating.py`, a proposal), the LLM writes the text (`prompts/assessment_v9.md`).
 By default the model is the one of `settings.llm` through `src.llm.ask_json` (Mistral's API or an own server, offline
 mode refused, key from MISTRAL_API_KEY in the environment or .env, never from this repo).
 `--gemini` is only for tuning the prompt on the PUBLIC ground truth with a free key (GEMINI_API_KEY): it is a flag of

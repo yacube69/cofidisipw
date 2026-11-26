@@ -38,6 +38,7 @@ TEXT = {
         "failed": "{n} účetních kontrol neprošlo: dotčené hodnoty ověřte proti výkazu",
         "no_input": "Chybí kontroly, ukazatele nebo modely bankrotu, hodnocení proto není určeno.",
         "note": "Hodnocení sestavila pevná pravidla z čísel výkazu; AI model není připojen.",
+        "currency_note": "Výkazy jsou v {currency}, ne v českých korunách: částky nejsou přepočteny.",
         "and": " a ",
     },
     "en": {
@@ -52,6 +53,7 @@ TEXT = {
         "failed": "{n} accounting checks failed: verify those values against the statement",
         "no_input": "The checks, ratios or bankruptcy models are missing, so the risk is not rated.",
         "note": "Built by fixed rules from the statement's numbers; no AI model is connected.",
+        "currency_note": "The statements are in {currency}, not Czech crowns: amounts are not converted.",
         "and": " and ",
     },
 }
@@ -66,7 +68,7 @@ def rule_based_report(result: Result, lang: str = "cs", rating_config: RatingCon
     default the app's (`report.rating` of the settings), so every caller rates the same."""
     rating_config = rating_config or get_settings().report.rating
     fs = result.statements
-    currency = fs.metadata.currency
+    currency = fs.metadata.currency or "CZK"
     t, labels = localize(TEXT[lang], currency), localize(LABELS[lang], currency)
     lights = {k: (v or {}).get("light") for k, v in ((result.benchmarks or {}).get("ratios") or {}).items()}
     ratios = {r.key: r for r in (result.ratios.ratios if result.ratios else [])}
@@ -150,5 +152,6 @@ def rule_based_report(result: Result, lang: str = "cs", rating_config: RatingCon
         "risks": risks,
         "red_flags": flags,
         "rating": {"value": rating, "reasoning": reasoning},
-        "data_quality_note": t["note"],
+        "data_quality_note": (t["currency_note"].format(currency=currency) + " " if currency != "CZK" else "")
+        + t["note"],
     }

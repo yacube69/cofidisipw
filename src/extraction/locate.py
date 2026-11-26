@@ -278,9 +278,11 @@ def _text_layer(page: pymupdf.Page) -> str | None:
         return plain if _known_phrases(plain) > _known_phrases(text) else text
 
 
-def _page_text(page: pymupdf.Page, top_only: bool = False) -> tuple[str, bool]:
+def _page_text(page: pymupdf.Page, top_only: bool = False, report: dict | None = None) -> tuple[str, bool]:
     """Return (text, used_ocr). A text layer is always read whole (it costs nothing). `top_only`: of a scan, OCR
-    only the top LIGHT_FRACTION (the light locator: titles, the column header, AKTIVA CELKEM)."""
+    only the top LIGHT_FRACTION (the light locator: titles, the column header, AKTIVA CELKEM). Without Tesseract
+    a scan is skipped and `report["tesseract_missing"]` says so (the pipeline fails with that message when nothing
+    else is found)."""
     layer = _text_layer(page)
     if layer is not None:
         return layer, False
@@ -305,15 +307,11 @@ def _page_text(page: pymupdf.Page, top_only: bool = False) -> tuple[str, bool]:
         return text, True
     except pytesseract.TesseractNotFoundError:
         warnings.warn(
-            f"Page {page.number + 1} has no text layer and Tesseract is not installed: page skipped.",
-            TesseractMissing,
-            stacklevel=2,
+            f"Page {page.number + 1} has no text layer and Tesseract is not installed: page skipped.", stacklevel=2
         )
+        if report is not None:
+            report["tesseract_missing"] = True
         return "", False
-
-
-class TesseractMissing(UserWarning):
-    """A page without a text layer was skipped because Tesseract is not installed (the pipeline reads it)."""
 
 
 def _runs(pages: list[int]) -> list[list[int]]:
@@ -660,7 +658,7 @@ def locate_statements_split(
     if not isinstance(doc, pymupdf.Document):
         with pymupdf.open(doc) as opened:
             return locate_statements_split(opened, report)
-    flat, info, method = _locate(doc)
+    flat, info, method = _locate(doc, report)
     if report is not None:
         report["locator"] = method
     out: dict[str, dict[str, list[int]]] = {}
@@ -756,7 +754,9 @@ def _page_info(text: str, used_ocr: bool) -> dict:
     }
 
 
-def _locate(doc: pymupdf.Document) -> tuple[dict[str, list[int]], dict[int, dict], str]:
+def _locate(
+    doc: pymupdf.Document, report: dict | None = None
+) -> tuple[dict[str, list[int]], dict[int, dict], str]:
     """(statement pages, page information, how they were found).
 
     Scans without a text layer (CIPW-50), from LIGHT_MIN_PAGES scanned pages on: the light locator OCRs the top of
@@ -774,7 +774,7 @@ def _locate(doc: pymupdf.Document) -> tuple[dict[str, list[int]], dict[int, dict
     if not scanned:
         return _classify(info), info, "text layer"
     if not get_settings().performance.light_locator or len(scanned) < LIGHT_MIN_PAGES:
-        for i, text in zip(scanned, pmap(lambda i: _page_text(pages[i]), scanned), strict=True):
+        for i, text in zip(scanned, pmap(lambda i: _page_text(pages[i], report=report), scanned), strict=True):
             info[i] = _page_info(*text)
         return _classify(info), info, "full"
     whole: dict[int, Future] = {}  # pages read whole (submitted)
@@ -783,9 +783,9 @@ def _locate(doc: pymupdf.Document) -> tuple[dict[str, list[int]], dict[int, dict
         def read_whole(wanted: Iterable[int]) -> None:
             for q in wanted:
                 if q in layers and layers[q] is None and q not in whole:
-                    whole[q] = pool.submit(_page_text, pages[q])
+                    whole[q] = pool.submit(_page_text, pages[q], False, report)
 
-        tops = {pool.submit(_page_text, pages[i], True): i for i in scanned}
+        tops = {pool.submit(_page_text, pages[i], True, report): i for i in scanned}
         for done in as_completed(tops):
             i = tops[done]
             if i not in whole:

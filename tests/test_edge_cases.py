@@ -166,6 +166,7 @@ def test_statements_in_euro_are_never_shown_as_crowns(nasty):
         report = rule_based_report(result, lang)
         text = json.dumps(report, ensure_ascii=False)
         assert "EUR" in text and crowns not in text, lang
+        assert "EUR" in report["data_quality_note"], lang  # the data quality note says it too
     settings = get_settings()
     before = settings.report.language
     try:
