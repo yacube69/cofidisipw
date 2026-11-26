@@ -46,6 +46,8 @@ LOW_CONF = 60.0  # OCR confidence below this flags the value
 _CODE_TOKEN = re.compile(
     r"^(?:[A-L]|[IVXl1|]{1,4}|\d{1,2}|\*{1,3}|\+|[A-L][.,]?[IVXl1|]{0,4}|[A-L]\.?\+[A-L]|\+[A-L])[.,:;]?$"
 )
+# a ruling of the table that OCR read as a character
+_RULING = re.compile(r"^[|!¦]+[.,:;]?$")
 
 
 # ------------------------------------------------------------------------------------------ helpers
@@ -171,6 +173,10 @@ def split_line(line: Line, columns: list[Column], page: int, kind: StatementKind
             code_parts.append(text)
         else:
             label_words.append(tok if isinstance(tok, Word) else tok.words[0])
+    # a ruling before the code ("| B.") says nothing; alone it could also be the "I." of the income statement, so it
+    # neither confirms nor contradicts a line. Only "| 1." of the income statement can be "I.1."
+    while code_parts and _RULING.match(code_parts[0]) and (kind != "income_statement" or len(code_parts) == 1):
+        code_parts.pop(0)
     parsed.code = norm_code(" ".join(code_parts)) if code_parts else ""
     parsed.label = " ".join(w.text for w in label_words)
     return parsed
@@ -201,8 +207,12 @@ _UPPER = "A-ZÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ"
 # noise OCR puts in front of the označení: punctuation and pieces of rulings ("! D.", ": cI", "„Daň"), or a lone
 # small letter before a capital ("i C.l1.2.", "j C.JI.4.")
 _HEAD_NOISE = re.compile(rf"^(?:[^\w*]+|[a-z]\s+(?=[{_UPPER}]))+")
-# an označení OCR read without its dots, before a capitalised name: "cI Zásoby", "CH Pohledávky", "RIr Dlouhodobý"
-_SHORT_CODE = re.compile(rf"^[A-Za-z0-9|]{{1,3}}\.?\s+(?:[^\w\s]+\s+)*(?=[{_UPPER}])")
+# the end of a word next to the table (a wrapped or vertical text) before a capitalised name: "klné Výsledek
+# hospodaření", "ze* Výsledek". One word only: "z toho Pohledávky" is a name of its own.
+_LEAD_FRAGMENT = re.compile(rf"^[a-záčďéěíňóřšťúůýž]{{2,8}}[^\w\s]*\s+(?:[^\w\s]+\s*)*(?=[{_UPPER}])")
+# an označení OCR read without its dots, before a capitalised name: "cI Zásoby", "CH Pohledávky", "RIr Dlouhodobý",
+# also with an accent: "Bí — Dlouhodobý" (B.I.)
+_SHORT_CODE = re.compile(rf"^[\w|]{{1,3}}\.?\s+(?:[^\w\s]+\s+)*(?=[{_UPPER}])")
 
 
 def lead_code(label: str) -> str:
@@ -225,6 +235,14 @@ def _noise(word: str) -> bool:
     return len(letters) <= 2 and not letters.isdigit()
 
 
+def _without_formulas(text: str) -> str:
+    """Without the formulas in parentheses, from the inside out: a formula can hold another one, or a parenthesis OCR
+    read for a digit ("(č124+4(127 až 133))")."""
+    while (shorter := _FORMULA.sub(" ", text)) != text:
+        text = shorter
+    return text
+
+
 def clean_label(label: str) -> str:
     """The name alone: without noise and a garbled označení in front, formulas in parentheses and specks at the
     end."""
@@ -232,7 +250,8 @@ def clean_label(label: str) -> str:
     code = lead_code(text)
     text = _HEAD_NOISE.sub("", text[len(code) :] if code else text)
     text = _HEAD_NOISE.sub("", _SHORT_CODE.sub("", text))
-    words = _FORMULA.sub(" ", text).split()
+    text = _LEAD_FRAGMENT.sub("", text)
+    words = _without_formulas(text).split()
     while len(words) > 1 and _noise(words[-1]):
         words.pop()
     return " ".join(words)
@@ -289,7 +308,8 @@ def identify(
     """Score every candidate line for this printed line. `row_offset`: printed row number minus the decree's row
     around this line (another version of the form numbers its rows shifted); None when it is not known, then the
     printed row number is not used."""
-    out = []
+    out: list[Match] = []
+    unrescued: dict[int, float] = {}  # index of a match by row number and code alone -> its score without that
     for d in candidates:
         label = _label_score(line.label, d)
         if extra_label:
@@ -326,12 +346,16 @@ def identify(
             score -= 8  # a garbled označení deeper than the field's (B.4.3. for B.II.): a sub-line of it, not the line
         # a garbled label on a shaded row: row number + code agreeing is enough evidence
         if label < 50 and row == 100.0 and (code is None or code >= 60):
+            unrescued[len(out)] = score
             score = 82.0 if code is not None and code >= 80 else 78.0
         elif label < 78 and row == 100.0 and row_offset and (code is None or code >= 60):
             # a garbled label (a stamp over it, a shaded row) on its row, the shift confirmed by readable lines
             score = max(score, 80.0)
         score = min(score, 100.0)
         out.append(Match(key=d.key, score=score, label_score=label, code_score=code, row_score=row))
+    if any(m.label_score >= ACCEPT for m in out):  # the label reads as a line, so it is not garbled
+        for i, score in unrescued.items():
+            out[i].score = score
     return sorted(out, key=lambda m: m.score, reverse=True)
 
 

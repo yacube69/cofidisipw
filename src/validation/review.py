@@ -5,10 +5,12 @@ know more: a sum that adds up confirms every number in it, and a sum that does n
 at. `validate_and_review` runs the checks and then
 
 1. restores a minus OCR lost or misread ("-189" read as "189", "-7396" as "+7396"): when turning the sign of one
-   value of a failed check makes that check pass, the value takes the sign (the note says so);
+   value of a failed check makes that check pass, the value takes the sign (the note says so); in the Korekce column,
+   where both signs pass the check, the minus the other corrections of the statement have (CIPW-64);
 2. flags every value of a failed check for review;
 3. clears the review flag of a value that only passing checks involve and one of them adds up exactly
-   (`Value.confirmed_by` names it). Sums may differ by ±1 for rounding, but then a last digit read one off would
+   (`Value.confirmed_by` names it). A check of the kind "a part is at most the whole" passes for many numbers, so it
+   confirms none of them (CIPW-64). Sums may differ by ±1 for rounding, but then a last digit read one off would
    pass too, so a rounded pass confirms nothing.
 
 A value a person confirmed or corrected in the app (`source == "manual"`, CIPW-42) is left as it is: its sign is
@@ -20,7 +22,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 
 from src.schema import FinancialStatements, Period, Value
-from src.validation.checks import validate
+from src.validation.checks import ONE_SIDED_CHECKS, validate
 from src.validation.models import CheckResult, ValidationReport
 
 # lines that can be negative, so a lost minus is possible: results ("(+/-)" in the form) and equity
@@ -96,6 +98,28 @@ def restore_signs(fs: FinancialStatements, report: ValidationReport) -> tuple[Va
     return report, notes
 
 
+def restore_adjustment_signs(fs: FinancialStatements) -> list[str]:
+    """Korekce of a statement is printed with one sign. A correction that lowers its line (net = gross - korekce)
+    but was read without the minus the others have takes it; one that raises its line is left as printed."""
+    reducing = []
+    for key, item in fs.balance_sheet.items():
+        gross, adjustment, net = item.amount("gross"), item.amount("adjustment"), item.amount("current")
+        if gross is None or net is None or not adjustment:
+            continue
+        if abs(gross - abs(adjustment) - net) <= fs.metadata.unit_multiplier:
+            reducing.append((key, item.adjustment))
+    negative = [v for _, v in reducing if v.value < 0]
+    positive = [(key, v) for key, v in reducing if v.value > 0 and v.source != "manual"]
+    if len(negative) < 2 or len(negative) <= len(positive):
+        return []
+    notes = []
+    for key, value in positive:
+        value.value = -value.value
+        value.note = f"sign restored: printed {value.raw or ''!r}, the other corrections of the statement are negative"
+        notes.append(f"{key}: {value.note}")
+    return notes
+
+
 def review_by_checks(fs: FinancialStatements, report: ValidationReport) -> None:
     """Flag the values of failed checks; clear the flag of values that passing checks confirm."""
     failed: set[tuple[str, Period]] = set()
@@ -107,7 +131,7 @@ def review_by_checks(fs: FinancialStatements, report: ValidationReport) -> None:
             for period, _ in _values(fs, key, periods_of(check)):
                 if not check.passed:
                     failed.add((key, period))
-                elif abs(check.difference or 0) < 0.5:
+                elif check.name not in ONE_SIDED_CHECKS and abs(check.difference or 0) < 0.5:
                     confirmed.setdefault((key, period), check.name)
     for (key, period), name in confirmed.items():
         if (key, period) not in failed:
@@ -124,6 +148,7 @@ def review_by_checks(fs: FinancialStatements, report: ValidationReport) -> None:
 
 def validate_and_review(fs: FinancialStatements) -> tuple[ValidationReport, list[str]]:
     """Checks, restored signs and review flags; the report is computed again so its review notes match."""
+    adjustment_notes = restore_adjustment_signs(fs)
     report, notes = restore_signs(fs, validate(fs))
     review_by_checks(fs, report)
-    return validate(fs), notes
+    return validate(fs), adjustment_notes + notes

@@ -26,7 +26,7 @@ export function SignIn({ onSignedIn }: { onSignedIn: (auth: AuthState) => void }
 
   return (
     <main className="signin">
-      <form className="card signin-card" onSubmit={submit} aria-labelledby="signin-title">
+      <form className="signin-card" onSubmit={submit} aria-labelledby="signin-title">
         <img className="logo logo-light" src="/fides-logo.svg" alt="Fides" />
         <img className="logo logo-dark" src="/fides-logo-white.svg" alt="" />
         <h1 id="signin-title">Sign in</h1>

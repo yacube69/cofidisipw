@@ -20,6 +20,9 @@ Endpoints (all under /api; with `auth.mode: local` every one but health and auth
     GET  /results/{id}/export          full Result JSON as a download
     GET  /results/{id}/report.pdf      the PDF report in Cofidis' layout (CIPW-43); rule-based text without an AI model
     POST /results/{id}/corrections     confirm or correct one value by hand (CIPW-42) -> everything after reading again
+    POST /results/{id}/corrections/batch  the same for several values of one check (CIPW-65)
+    GET  /results/{id}/review          what is left to verify: failed checks and doubted values (CIPW-65)
+    POST /results/{id}/trial           the checks with other amounts, without saving them (CIPW-65)
 
 Results are stored in SQLite (src/storage.py, CIPW-60) and survive a restart; the last `api.max_results` are also kept
 in memory, so page images and corrections do not read the database again. Samples are never stored: a correction of
@@ -53,12 +56,15 @@ from src.inputcheck import InputRejected, NotAPdf, open_pdf
 from src.integrations.ares import lookup
 from src.line_items import load_dictionary
 from src.pipeline import run_pipeline
+from src.ratios.benchmarks import LIMITS, limits
 from src.report.fallback import rule_based_report
 from src.report.pdf import render_report, report_filename
 from src.result import PipelineOptions, Result
+from src.review_desk import tasks, trial
 from src.schema import Period
 from src.settings import ROOT, get_settings
 from src.storage import Store
+from src.summary import model_limits, summarise
 from src.version import package_version
 
 SETTINGS = get_settings()
@@ -72,8 +78,11 @@ PRIVATE = {"Cache-Control": "private, max-age=3600"}  # page images: the browser
 
 # id -> (label, saved Result). Make a sample with `python scripts/make_sample_result.py <pdf>`.
 SAMPLES = {
-    "26701529-2024": ("Digital PDF · abbreviated · 2024", FIXTURES / "result_26701529_2024.json"),
     "mondi-2025": ("Mondi Štětí a.s. · 2025 · shaded scan", FIXTURES / "result_26161516_2025.json"),
+    "ceska-posta-2024": ("Česká pošta, s.p. · 2024 · scan", FIXTURES / "result_47114983_2024.json"),
+    "albatros-2024": ("Albatros Media a.s. · annual report", FIXTURES / "result_28377141_2024.json"),
+    "iveco-2025": ("Iveco Czech Republic, a. s. · 2025 · digital", FIXTURES / "result_48171131_2025.json"),
+    "26701529-2024": ("Digital PDF · abbreviated · 2024", FIXTURES / "result_26701529_2024.json"),
 }
 
 STORE = Store(SETTINGS.storage.path)
@@ -177,6 +186,10 @@ def _view(result_id: str, stored: Stored | Result) -> dict:
     data["id"] = result_id
     data["page_sizes"] = {pw.page: [pw.width, pw.height] for pw in result.page_words}
     data["stubbed_stages"] = result.stubbed_stages
+    data["limits"] = {  # for the charts of the app (CIPW-65)
+        "ratios": {key: limits(key) for key in LIMITS},
+        "models": model_limits(),
+    }
     if isinstance(stored, Stored):
         data["owner"], data["sample"] = stored.owner, stored.sample
     return data
@@ -252,7 +265,13 @@ def logout(request: Request) -> JSONResponse:
 
 @app.get("/api/samples")
 def samples(user: Viewer) -> list[dict]:
-    return [{"id": key, "label": label} for key, (label, path) in SAMPLES.items() if path.exists()]
+    """The samples with the same summary as the stored results, so the list of statements is never empty."""
+    out = []
+    for key, (label, path) in SAMPLES.items():
+        if path.exists():
+            result = _get(key).result
+            out.append({"id": key, "label": label, "file": result.file, "summary": summarise(result)})
+    return out
 
 
 @app.get("/api/dictionary")
@@ -414,6 +433,43 @@ def add_correction(result_id: str, body: CorrectionIn, user: Analyst) -> dict:
     fixed = Stored(result, stored.pdf, stored.owner, stored.sample)
     _remember(result_id, fixed)
     return _view(result_id, fixed)
+
+
+class CorrectionsIn(BaseModel):
+    values: list[CorrectionIn] = Field(min_length=1, max_length=50)
+
+
+@app.post("/api/results/{result_id}/corrections/batch")
+def add_corrections(result_id: str, body: CorrectionsIn, user: Analyst) -> dict:
+    """Several values of one check confirmed or corrected together (the review desk, CIPW-65); all or none."""
+    stored = _get(result_id, user)
+    result = stored.result
+    try:
+        for c in body.values:
+            result = correct(result, c.key, c.period, c.value, c.reason, by=user.name, settings=SETTINGS)
+    except NoSuchValue as exc:
+        raise HTTPException(404, exc.args[0]) from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    fixed = Stored(result, stored.pdf, stored.owner, stored.sample)
+    _remember(result_id, fixed)
+    return _view(result_id, fixed)
+
+
+@app.get("/api/results/{result_id}/review")
+def review_tasks(result_id: str, user: Viewer) -> list[dict]:
+    """What is left to verify, one task per failed check or doubted value (src/review_desk.py)."""
+    return tasks(_get(result_id, user).result)
+
+
+class TrialIn(BaseModel):
+    values: list[CorrectionIn] = Field(max_length=50)
+
+
+@app.post("/api/results/{result_id}/trial")
+def try_values(result_id: str, body: TrialIn, user: Viewer) -> list[dict]:
+    """The accounting checks with these amounts, nothing is saved: the review desk shows whether a check would hold."""
+    return trial(_get(result_id, user).result, [(v.key, v.period, v.value) for v in body.values])
 
 
 class WebApp(StaticFiles):

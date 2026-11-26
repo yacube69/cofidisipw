@@ -9,7 +9,7 @@ Log of project decisions. Newest first. Format: date, decision, reason.
 - **A scan without Tesseract:** the locator skips scanned pages when Tesseract is missing (`TesseractMissing`); when nothing is found and pages were skipped, the stage fails with the Tesseract message, not with "no statements" (entering page numbers cannot help then).
 - **A damaged PDF on Windows:** `open_pdf` opens from the bytes (`pymupdf.open(stream=…)`), so no file stays open and the temporary folder of the upload can be deleted.
 - **Two limits, kept apart:** the app passes its own `api.max_upload_mb` to `open_pdf`; `input.max_mb` is the limit of the command line only.
-- **The panel that enters pages** recognises the message by its start; the start is now a constant (`NO_STATEMENTS`) and a test compares it with the web source. The panel moves to the new app (CIPW-65) with the merge.
+- **The panel that enters pages** recognises the message by its start; the start is now a constant (`NO_STATEMENTS`), and `tests/test_web_contract.py` compares it with `web/src/lib/errors.ts`. The panel is on the case file of the new app (CIPW-65, `ed076de`).
 - **Found with the real model (Mistral Medium 3.5):** the number check rejected a correct "6,8 %" in "assets fell by 0,7 % and revenue by 6,8 %", because the fall word lay before the previous number; the sign words are now read over the 40 characters before a number even when they hold another number.
 - **Affected tasks:** CIPW-46, CIPW-17.
 
@@ -20,7 +20,35 @@ Log of project decisions. Newest first. Format: date, decision, reason.
 - **Foreign currency is a warning, not an error:** ratios do not depend on the currency, amounts do. The warning says that amounts shown as CZK are in EUR (or another currency) and must not be compared with Czech companies.
 - **Tesseract:** a missing program or missing Czech data is named in the stage's note, with the setting to change. Other Tesseract errors are not hidden under this message.
 - **Edge-case files** are in `tests/fixtures/edge_cases/` (ten files, 900 KB), made by `tests/edge_cases.py` from synthetic statements, so no company data is in the repository; a test checks that the folder and the builder agree.
-- **Manual page selection in the app:** when the locator finds nothing, the error banner is followed by a panel with the two page fields and a button that analyses the same file again with them (`RetryWithPages`).
+- **Manual page selection in the app:** when the locator finds nothing, the error banner is followed by a panel with the two page fields and a button that analyses the same file again with them (`RetryWithPages`, on the case file since the new app).
+
+## 2026-11-24 — The web app starts with the verdict and leads through what to verify (CIPW-65)
+
+- **Decision:** the app follows the analyst's questions instead of the steps of the pipeline. A list of statements is the home, a case file the result, a review desk the verification, the statement as a table the detail (`docs/app.md`). It replaces the layout of 2026-10-21 (overview, extraction, validation, ratios, report as tabs).
+- **Why:** the rating was a small grey label; 20 values waited for verification and nothing led through them; a failed check named keys instead of numbers; the first screen was an empty form.
+- **How:** five proposals as mockups on the data of real statements (canvas "Fides UI návrhy"), built on Mobbin references (`docs/brand/inspiration.md`). Four of them are used together, with the charts of the fifth.
+- **Derived amounts are questions, not readings:** the amount a failed sum asks for was listed among the readings, also in our first mockup. Against the ground truth of Mondi Štětí 2025 (six failed checks), the suggested amount is the printed one in five and wrong in one, current assets; of all 21 derived amounts offered, 4 are printed on the page. The other samples have no failed check. They are now kept apart (`Value.proposals`), drawn dashed, and have a warning.
+- **A failing check is never saved by Enter:** saving needs a check that holds. Confirming amounts of a failing check as printed has its own button, because it removes their review flag.
+- **The sentences of the case file come from fixed rules,** not from a model, so each one can be traced to its amounts; the input of the AI report is unchanged.
+- **Affected tasks:** CIPW-65, CIPW-41, CIPW-42, CIPW-18, CIPW-48 (usability test).
+
+## 2026-11-24 — Tesseract 5.5.4 in the image, and what the two Tesseracts showed about the parser (CIPW-64)
+
+- **Tesseract 5.5.4, built from the source of the release** (its commit is checked), replaces Debian's 5.5.0. On the ground truth in the image 95.7 % → 96.2 % with the same parser; on 48 scans without ground truth about equal (5 434 and 5 439 values, 298 and 309 failed checks, 55 and 59 models with a score). It fixes the 14 CVEs Debian lists as open for 5.5.0. The price: we follow its releases ourselves, and a build without a cache takes a few minutes longer.
+- **Why AUDIO PARTNER 2024 had no rating in the image:** Tesseract 5.5.0 read a digit of a formula as a parenthesis, "(č124+4(127 až 133))", and the parser removed only the inner formula, so the label no longer matched. Formulas are now removed from the inside out. The row is found with either Tesseract.
+- **A ruling read as "|" is not a code,** and **row number and code alone no longer overrule a readable label:** together they had made AKTIVA CELKEM of one statement the intangible assets.
+- **One-sided checks confirm nothing:** "trade receivables ≤ long-term receivables" passes for many numbers, but cleared the review flag as if it proved the value. This hid a misread value (a silent error).
+- **The minus of a correction:** both signs of Korekce pass the net check, so a lost minus was silent. A correction that lowers its line takes the minus the others of the statement have; a statement that prints them positive, or a correction that raises its line, is left as printed.
+- **An earlier note corrected:** the entry below said the Tesseract build was the likely reason but not measured. It is measured now: the version is the reason, not the build.
+
+## 2026-11-24 — The versions in the Docker image are fixed and the accuracy is measured in it (CIPW-64)
+
+- **Fixed versions:** the base images by digest, Tesseract and Leptonica by the version of their Debian packages, the Python packages in `requirements.lock`. Before, every build took the newest ones, so the image could change without a change of ours and read scans differently from the computers where we measured.
+- **The accuracy we quote comes from the image:** CI measures the ground truth in it on every push and publishes nothing below 95 % or above 4 silent errors. Today: 95.1 % of 1 379 values, 4 silent errors (a developer's computer: 96.1 %, 3).
+- **Why the image reads differently is narrowed down, not proven:** the developer's versions of OpenCV, PyMuPDF and Pillow in the image gave the same counts for every file, so these libraries are not the reason. The Tesseract build is the likely one; it was not measured on its own. The image keeps the versions it had when it was measured.
+- **The cache of read pages** of the evaluation belongs to the versions that read them; before, a page read by an older Tesseract was used again and figures could mix.
+- **The price:** security updates do not come by themselves; they are taken over on purpose and measured (`docs/ocr.md`, Versions). Dependabot stays off (a7daf70).
+- **A Tesseract path of another computer is ignored** when there is a Tesseract on `PATH`: `docker compose` passes `.env` with a Windows `TESSERACT_CMD` to the container.
 
 ## 2026-11-24 — Re-review of the lead on CIPW-24 (PR #110): three small points
 

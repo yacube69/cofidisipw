@@ -32,12 +32,12 @@ Not sure which one? Take **A**: nothing but Docker has to be installed, and the 
 docker pull ghcr.io/yacube69/cofidisipw:main
 ```
 
-**With the repository cloned**, `docker compose up` runs the release named in `docker-compose.yml` (today `0.3.1`) with its settings: it keeps the database (`outputs/fides.db`) and the run logs in `outputs/` and restarts the app with Docker. `docker compose up --build` builds the image from the code you have instead. Stop it with `docker compose down`.
+**With the repository cloned**, `docker compose up` runs the release named in `docker-compose.yml` (today `0.9.0`) with its settings: it keeps the database (`outputs/fides.db`) and the run logs in `outputs/` and restarts the app with Docker. `docker compose up --build` builds the image from the code you have instead. Stop it with `docker compose down`.
 
 **Without internet** (a demo laptop, a server without access to GHCR): every GitHub release has the image as a file, `fides-<version>.tar.gz`, and its `docker-compose.yml`.
 
 ```bash
-docker load -i fides-0.3.1.tar.gz      # once; then the image is on the computer
+docker load -i fides-0.9.0.tar.gz      # once; then the image is on the computer
 docker compose up                      # in the folder with docker-compose.yml
 ```
 
@@ -46,6 +46,14 @@ docker compose up                      # in the folder with docker-compose.yml
 ```bash
 docker compose run --rm fides python -m src.pipeline data/raw/26161516_2025_statement.pdf --out outputs/
 docker compose run --rm fides python -m src.pipeline data/raw/ --out outputs/
+```
+
+**The accuracy of what Cofidis runs** is measured in the same image, not on your computer (`docs/ocr.md`, Versions):
+
+```bash
+docker compose build                                                      # the code you have, not the release
+docker compose run --rm fides python scripts/evaluate_extraction.py
+docker compose run --rm fides python scripts/versions.py                  # what read the pages
 ```
 
 **No root rights.** The app runs in the container as the user `fides` (uid 10001), who may write only `outputs/`.
@@ -172,20 +180,18 @@ What a shared server in Cofidis' network needs beyond section A; the questions f
 
 ## Using the app
 
-- **Open a sample** in the sidebar on the left: it opens at once, without OCR. *New analysis* at the top of the sidebar brings back the upload form, and every file analysed in this session stays listed there.
-- **Analyse a PDF:** drop it on *Drop a PDF or browse* (or click it), choose *Individual* or *Consolidated* statements and click *Analyse*.
+- **Statements** is the first screen: every stored statement and five samples, with the rating, the bankruptcy models and what waits for verification. A sample opens at once, without OCR. Search by company, IČO or file; the logo brings you back here.
+- **Analyse PDFs:** drop one or more on the list, or click *Add statements* to choose *Individual* or *Consolidated* statements and the pages. The files are read one after another; you can work with the others meanwhile.
   - A digital PDF takes seconds.
   - A scan is read by OCR: about half a minute on a 6-core computer, up to 4 minutes for a long annual report.
-- **Statement pages:** Fides finds them automatically. When a long annual report gives few values, look up the pages of the balance sheet and the income statement in the PDF and enter them, e.g. `75-76` and `77`.
+- **Statement pages:** Fides finds them automatically. When a long annual report gives few values, look up the pages of the balance sheet and the income statement in the PDF and enter them, e.g. `75-76` and `77`. When no statements are found, the case file offers the two fields at once.
 - **What Fides reads:** Czech statements in the form of Vyhláška 500/2002 Sb., full or abbreviated, digital or scanned. IFRS statements (large companies, many annual reports) and bank statements are not read yet; a note above the result says so.
-- **The steps:**
-  - **Overview** shows what needs attention.
-  - **Extraction** puts every value next to its place on the page: grey confident, amber check, red review. Click a value to review: *Confirm value* when it is read right, or type the right amount and *Save correction*. The checks, ratios and the assessment are computed again at once (`docs/app.md`).
-  - **Validation** lists the accounting checks.
-  - **Ratios** shows the ratios with their traffic lights and the bankruptcy models IN05 and Altman Z′.
-  - **AI report** shows the assessment. Until the AI report (CIPW-16) is built, and whenever no AI model is connected, fixed rules build it from the numbers, and a banner says so (`docs/report.md`). No API key is needed.
-- A *Mock data* badge marks a step that is not built yet and shows mock data.
-- **Results stay in memory:** the app keeps the last 20, and they are gone after a restart. In the header of a result, *Export PDF* downloads the report in Cofidis' layout and *Export JSON* downloads the full result.
+- **The case file** of a company starts with the verdict and *Can I rely on it?*. Under *Why* are the reasons; a click on one shows the place on the page it comes from. Below are the models, the structure of the balance sheet, the ratios against the limits and the way to the profit.
+- **Verify** leads through what Fides is not sure of, one failed check at a time, next to the printed row. Choose or type the right amount; when the check holds, Enter saves it and opens the next. An amount marked *the check needs it* was computed, not read: take it only when the page prints it. The checks, ratios and the assessment are computed again at once (`docs/app.md`).
+- **Statement** shows every line of both years, its box on the page, its checks and what uses it.
+- **The assessment** is written by fixed rules whenever no AI model is connected, and a note says so (`docs/report.md`). No API key is needed.
+- A *Mock data* banner marks a step that is not built yet and shows mock data.
+- **Results are kept** in `outputs/fides.db` and survive a restart. On the case file, *Export PDF* downloads the report in Cofidis' layout and *Export JSON* the full result.
 
 More about the screens and the API: [app.md](app.md). All settings: [settings.md](settings.md).
 

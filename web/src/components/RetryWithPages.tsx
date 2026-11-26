@@ -1,56 +1,39 @@
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import type { StatementPages } from "../types";
-
-const PAGES = /^[\d\s,;\-–]*$/; // "75-76", "77, 79"
+import { PageFields, pagesEmpty, pagesInvalid } from "./PageFields";
 
 interface Props {
-  disabled: boolean;
-  onRetry: (pages: StatementPages) => void;
+  /** Read the same file again with these pages; missing when the file is no longer in this browser (after a reload). */
+  onRetry?: (pages: StatementPages) => void;
 }
 
-// Shown under the error "no balance sheet or income statement found": the person knows where the statements are
-export function RetryWithPages({ disabled, onRetry }: Props) {
+/** Under the error that no statements were found: the person may know where they are (CIPW-46). */
+export function RetryWithPages({ onRetry }: Props) {
   const [pages, setPages] = useState<StatementPages>({ balanceSheet: "", incomeStatement: "" });
-  const invalid = !PAGES.test(pages.balanceSheet) || !PAGES.test(pages.incomeStatement);
-  const empty = !pages.balanceSheet.trim() && !pages.incomeStatement.trim();
+  const invalid = pagesInvalid(pages);
+  const ready = !!onRetry && !invalid && !pagesEmpty(pages);
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (ready) onRetry(pages);
+  };
   return (
-    <div className="card" role="group" aria-label="Enter the statement pages" style={{ marginBottom: 16, display: "grid", gap: 10 }}>
-      <strong>Enter the pages by hand</strong>
-      <span className="hint">
-        Fides did not find the statements. If the PDF has them, look up their page numbers and try again; the same file is used.
-      </span>
-      <div className="field-pair">
-        <label>
-          <span className="hint">Balance sheet</span>
-          <input
-            value={pages.balanceSheet}
-            placeholder="e.g. 75-76"
-            inputMode="numeric"
-            onChange={(e) => setPages({ ...pages, balanceSheet: e.target.value })}
-            aria-invalid={!PAGES.test(pages.balanceSheet)}
-          />
-        </label>
-        <label>
-          <span className="hint">Income statement</span>
-          <input
-            value={pages.incomeStatement}
-            placeholder="e.g. 77"
-            inputMode="numeric"
-            onChange={(e) => setPages({ ...pages, incomeStatement: e.target.value })}
-            aria-invalid={!PAGES.test(pages.incomeStatement)}
-          />
-        </label>
-      </div>
-      {invalid && <span className="error">Page numbers or ranges, e.g. 75-76</span>}
-      <button
-        type="button"
-        className="btn primary"
-        style={{ justifySelf: "start" }}
-        aria-disabled={disabled || invalid || empty}
-        onClick={() => !(disabled || invalid || empty) && onRetry(pages)}
-      >
-        Try again with these pages
-      </button>
-    </div>
+    <section className="panel retry" aria-labelledby="retry-title">
+      <h2 id="retry-title">Enter the pages by hand</h2>
+      {onRetry ? (
+        <form className="field" onSubmit={submit}>
+          <p className="muted">If the PDF has the statements, look up their page numbers in it and read it again. The same file is used.</p>
+          <PageFields pages={pages} onChange={setPages} placeholders={["e.g. 75-76", "e.g. 77"]} />
+          {invalid && <span className="error">Page numbers or ranges, e.g. 75-76</span>}
+          <div className="actions">
+            <button type="submit" className="btn primary" disabled={!ready}>Read again with these pages</button>
+          </div>
+        </form>
+      ) : (
+        <p className="muted">
+          If the PDF has the statements, <a href="#/new">add it again</a> and enter their page numbers there. The file is
+          kept for a second reading only until the app is reloaded.
+        </p>
+      )}
+    </section>
   );
 }

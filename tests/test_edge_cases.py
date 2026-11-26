@@ -120,18 +120,6 @@ def test_a_damaged_pdf_leaves_no_open_file(nasty, tmp_path):
     good.unlink()
 
 
-def test_the_web_app_knows_the_message_it_reacts_to():
-    """The panel for entering pages is shown by the start of the message (web/src): both must stay the same."""
-    import re
-
-    from src.pipeline import NO_STATEMENTS
-
-    sources = [p for p in (Path(__file__).parents[1] / "web" / "src").rglob("*.tsx") if ".test." not in p.name]
-    found = [m for p in sources for m in re.findall(r"/\^locate: ([^/]*)/", p.read_text(encoding="utf-8"))]
-    assert found, "the web app no longer holds the start of the 'no statements' message"
-    assert all(NO_STATEMENTS.startswith(m) for m in found), found
-
-
 # ------------------------------------------------------------------------------ what the stages find (steps 2-4)
 
 

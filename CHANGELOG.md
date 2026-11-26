@@ -4,16 +4,44 @@ What changed for the people who use Fides, one section per version. The version 
 
 ## Unreleased
 
+### The app
+
+- **When no statements are found,** their pages can be entered right on the case file, and the same file is read again (CIPW-46).
+
+## 0.9.0 — 2026-11-24
+
+### The app
+
+- **A new app around the analyst's questions** (CIPW-65, `docs/app.md`).
+  - **Statements** is the home: all companies with their rating, the bankruptcy models and what waits for verification, with search, filters and a preview. Several PDFs can be dropped at once.
+  - **The case file** starts with the verdict and whether the numbers can be relied on. Every reason shows the place on the page it comes from. New charts: the models on their zones, the structure of the balance sheet, the ratios against the limits and the year before, the way from operating result to profit.
+  - **Verify** leads through the failed checks one by one, next to the printed row, and computes the check while you type.
+  - **Statement** is the statement as a table of two years, with the place on the page, the checks and what uses a number.
+  - Every screen has its own address, and the app works on a phone.
+- **An amount computed from a sum is no longer offered as a reading.** Nobody read it on the page, and it is wrong when another amount of the sum is misread too. It is marked *the check needs it*, with a warning.
+- **Amounts of a failing check are confirmed on purpose,** with their own button; Enter saves only amounts with which the check holds.
+- **Three more samples:** Česká pošta 2024, Albatros Media 2024 and Iveco Czech Republic 2025.
+
 ### Analysis
 
 - **One set of rating rules** (R1 to R9, `src/report/rating.py`, CIPW-16) decides the overall risk of the app, the PDF and the AI report. The rules work over every bankruptcy model, the reasoning is in Czech or English, and 1 red or 3 amber ratios give at least medium risk (R9). A company without an income statement gets a partial rating from the balance sheet (R7, R8).
+- **Scans are read better in the image:** 96.2 % of the ground truth values are right (95.1 % before), 1 wrong value is not flagged (4 before). Tesseract 5.5.4 replaces 5.5.0; the parser copes with formulas inside formulas, rulings read as codes and pieces of words before a label (CIPW-64).
+- **A value is confirmed only by a check that determines it.** "A part is at most the whole" no longer clears the review flag, so a few more values are to be reviewed.
 
 ### Delivery
 
+- **The versions in the image are fixed** (base images, Tesseract, every Python package in `requirements.lock`), so a build reads the same as the one before. They change only on purpose (`docs/ocr.md`, Versions).
+- **The accuracy is measured in the image** on every push; below 96 % or above 1 silent error nothing is published. `docker compose run --rm fides python scripts/evaluate_extraction.py` measures it on your computer.
+- **A Windows path in `TESSERACT_CMD`** in `.env` no longer breaks OCR in the container.
 - **The app in Docker runs without root rights,** as the user `fides` (uid 10001), who may write only `outputs/`. On Linux a mounted `./outputs` must belong to that user, or set `FIDES_UID` / `FIDES_GID` in `.env` (`docs/run.md`). A folder Fides cannot write gives a clear message at start.
-- **`docker-compose.yml` runs a release** (`0.3.1`), not the latest build; `docker compose up --build` builds the code you have.
+- **`docker-compose.yml` runs a release** (`0.9.0`), not the latest build; `docker compose up --build` builds the code you have.
 - **Offline image:** every GitHub release has the image as a file (`fides-<version>.tar.gz`, `docker load -i …`) and its `docker-compose.yml`, so Fides runs on a computer without internet.
 - **The command line in the container:** `docker compose run --rm fides python -m src.pipeline data/raw/<file>.pdf --out outputs/` (`docs/run.md`).
+
+### Upgrading from 0.3.1
+
+- **The database is taken over as it is.** Results of 0.3.1 appear in the list with their summary. In them, an amount computed from a sum is still listed as another reading; analyse the file again to have it marked.
+- **On Linux,** a mounted `./outputs` must belong to the user of the container (see *Delivery*).
 
 ## 0.3.1 — 2026-11-12
 

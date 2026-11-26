@@ -29,7 +29,7 @@ flowchart LR
   - The language model receives the assessment input: numbers, ratios, scores, company name and industry, never the PDF (`docs/llm.md`).
   - With a Mistral model on Cofidis' own server (`llm.url`), nothing leaves the network.
   - With `offline: true` nothing leaves at all: ARES falls back to its snapshot and the assessment is rule-based.
-- **Updates:** a new version is a new image tag (`0.3.1`, `1.0.0`), and the tag in `docker-compose.yml` says which one runs. Rollback means going back to the previous tag; the database stays.
+- **Updates:** a new version is a new image tag (`0.9.0`, `1.0.0`), and the tag in `docker-compose.yml` says which one runs. Rollback means going back to the previous tag; the database stays.
   - For a server without internet, every release has the image as a file (`fides-<version>.tar.gz`, `docker load`).
 - **Audit:** every result names what produced it (`Result.audit`, CIPW-45): the version and commit, the settings hash, the OCR configuration, the prompt version and the model, the user, and every correction with its time. The run log has one line per stage.
 
@@ -67,7 +67,7 @@ One mid-size server is enough even at 10 000 statements a month; OCR uses every 
 
 ### Language model (AI report)
 
-The AI report joins the pipeline with CIPW-24 (PR #110); until then the assessment is rule-based. One report is then two calls with `report.language: cs`: the English report, then its Czech translation. Measured sizes on the Mondi sample, converted to tokens at about 4 characters per token:
+The pipeline writes the AI report with two calls when `report.language` is `cs`: the English report, then its Czech translation (CIPW-24). Without a model the assessment is rule-based and nothing is paid. Measured sizes on the Mondi sample, converted to tokens at about 4 characters per token:
 - **The report call:** a prompt of 11 600 characters and an assessment input of 11 000–15 000 characters, so about 7 000 input tokens. The answer is a JSON report of about 1 000–1 500 tokens.
 - **The translation call:** about 2 000 input tokens and a similar answer.
 
@@ -98,12 +98,14 @@ General points; Cofidis' own internal requirements decide (CIPW-61). We are not 
   - Access goes by role: viewer, analyst or admin.
 - **EU AI Act:** assessing the creditworthiness of **natural persons** is a high-risk use (Annex III).
   - Fides assesses companies from their statements, which is generally outside that category. The boundary must still be kept: a sole trader is a natural person.
-  - Fides is built for human oversight. The rating is decided by fixed rules (R1–R9), not by the model; the model only writes the text, and every number in it is checked against the data (CIPW-17, in the pipeline with CIPW-24).
+  - Fides is built for human oversight. The rating is decided by fixed rules (R1–R9), not by the model; the model only writes the text, and every number in it is checked against the data (CIPW-17).
   - The analyst checks the values to review on the page and can correct them (CIPW-42). The recommendation is marked as indicative.
 - **Image security:**
   - No secrets are in the image or the repository: keys come from `.env` or the environment, and a key in `config/fides.yaml` is refused.
   - The app runs without root rights (uid 10001).
-  - Cofidis should scan the image in its own registry. Dependabot, or a `pip-audit` / `npm audit` step in CI, would keep the dependencies current; neither is set up yet.
+  - The versions in the image are fixed (CIPW-64: base images, Tesseract, Python and web packages), so a release reads the same tomorrow as today. The other side of it: security updates do not come by themselves. They are taken over on purpose and measured again (`docs/ocr.md`, Versions), at the latest before each release.
+  - Tesseract is built from the source of a fixed release (5.5.4), because Debian's 5.5.0 has open CVEs and reads the ground truth less well. A scanner that looks at Debian packages does not see a program built from source: watch the releases of Tesseract.
+  - Cofidis should scan the image in its own registry. Automatic update requests (Dependabot) were tried and switched off on 22 October 2026; a `pip-audit` / `npm audit` step in CI would name known vulnerabilities and is not set up.
 - **Maintenance:**
   - The parser follows the forms of Vyhláška 500/2002 Sb., and the line dictionary (`config/line_items.yaml`) must follow any change of the statutory forms.
   - IFRS statements and bank statements are not read; a note says so.

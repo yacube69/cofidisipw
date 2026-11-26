@@ -70,6 +70,22 @@ def test_hash_follows_result_settings_not_machine_paths(clean_env):
     assert reload_settings().hash() != base
 
 
+def test_a_tesseract_path_of_another_computer_is_ignored(clean_env):
+    """docker compose passes .env to the container, also a Windows path in TESSERACT_CMD (CIPW-64)."""
+    import pytesseract
+
+    clean_env.setattr(pytesseract.pytesseract, "tesseract_cmd", "tesseract")
+    clean_env.setenv("TESSERACT_CMD", r"C:\Other\tesseract.exe")
+    settings = reload_settings()
+    clean_env.setattr("shutil.which", lambda cmd: "/usr/bin/tesseract" if cmd == "tesseract" else None)
+    settings.apply_tesseract()
+    assert pytesseract.pytesseract.tesseract_cmd == "tesseract"  # the one of this computer
+
+    clean_env.setattr("shutil.which", lambda cmd: None)  # none at all: the error names the path in .env
+    settings.apply_tesseract()
+    assert pytesseract.pytesseract.tesseract_cmd == r"C:\Other\tesseract.exe"
+
+
 def test_a_key_in_the_committed_yaml_is_refused(clean_env, tmp_path):
     bad = tmp_path / "fides.yaml"
     bad.write_text("llm:\n  api_key: sk-ant-oops\n", encoding="utf-8")

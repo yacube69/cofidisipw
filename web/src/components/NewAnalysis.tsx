@@ -1,56 +1,51 @@
 import { Upload } from "lucide-react";
 import { useRef, useState, type DragEvent } from "react";
 import type { StatementPages } from "../types";
+import { PageFields, pagesInvalid } from "./PageFields";
 
 interface Props {
-  busy: boolean;
-  onAnalyse: (file: File, scope: "individual" | "consolidated", pages: StatementPages) => void;
+  onAnalyse: (files: File[], scope: "individual" | "consolidated", pages: StatementPages) => void;
 }
 
-const PAGES = /^[\d\s,;\-–]*$/; // "75-76", "77, 79"
-
-export function NewAnalysis({ busy, onAnalyse }: Props) {
-  const [file, setFile] = useState<File | null>(null);
+export function NewAnalysis({ onAnalyse }: Props) {
+  const [files, setFiles] = useState<File[]>([]);
   const [scope, setScope] = useState<"individual" | "consolidated">("individual");
   const [pages, setPages] = useState<StatementPages>({ balanceSheet: "", incomeStatement: "" });
   const [drag, setDrag] = useState(false);
   const [fileError, setFileError] = useState("");
   const input = useRef<HTMLInputElement>(null);
 
-  const pick = (picked: File | undefined) => {
-    if (!picked) return;
-    if (!picked.name.toLowerCase().endsWith(".pdf")) {
-      setFileError("Choose a PDF file");
-      setFile(null);
-      return;
-    }
-    setFileError("");
-    setFile(picked);
+  const pick = (picked: File[]) => {
+    if (picked.length === 0) return;
+    const pdfs = picked.filter((f) => f.name.toLowerCase().endsWith(".pdf"));
+    setFileError(pdfs.length === picked.length ? "" : pdfs.length ? "Only the PDF files were taken" : "Choose a PDF file");
+    setFiles(pdfs);
   };
   const onDrop = (e: DragEvent) => {
     e.preventDefault();
     setDrag(false);
-    pick(e.dataTransfer.files[0]);
+    pick([...e.dataTransfer.files]);
   };
+  const single = files.length <= 1; // the pages of one file mean nothing for the others
+  const invalid = single && pagesInvalid(pages);
   const analyse = () => {
-    if (!file) {
+    if (files.length === 0) {
       setFileError("Choose a PDF first");
       return;
     }
-    if (pagesInvalid) return;
-    onAnalyse(file, scope, pages);
+    if (invalid) return;
+    onAnalyse(files, scope, single ? pages : { balanceSheet: "", incomeStatement: "" });
   };
-  const pagesInvalid = !PAGES.test(pages.balanceSheet) || !PAGES.test(pages.incomeStatement);
 
   return (
-    <section className="new-analysis" aria-labelledby="new-title">
+    <main className="new-analysis" aria-labelledby="new-title">
       <div>
-        <h1 id="new-title">New analysis</h1>
-        <p className="muted" style={{ margin: "4px 0 0" }}>
+        <h1 id="new-title">Add statements</h1>
+        <p className="muted">
           Fides finds the balance sheet and the income statement in the PDF, reads every number and checks the totals.
         </p>
       </div>
-      <div className="card">
+      <div className="panel">
         <div
           className={`dropzone${drag ? " drag" : ""}`}
           role="button"
@@ -65,14 +60,16 @@ export function NewAnalysis({ busy, onAnalyse }: Props) {
           onDrop={onDrop}
         >
           <Upload aria-hidden="true" />
-          {file ? <strong>{file.name}</strong> : <strong>Drop a PDF or browse</strong>}
-          <span>Financial statements or an annual report, digital or scanned</span>
-          <input ref={input} type="file" accept="application/pdf,.pdf" hidden onChange={(e) => pick(e.target.files?.[0])} />
+          {files.length === 0 ? <strong>Drop PDFs or browse</strong>
+            : files.length === 1 ? <strong>{files[0].name}</strong>
+              : <strong>{files.length} files: {files.slice(0, 3).map((f) => f.name).join(", ")}{files.length > 3 && "…"}</strong>}
+          <span>Financial statements or annual reports, digital or scanned</span>
+          <input ref={input} type="file" accept="application/pdf,.pdf" multiple hidden onChange={(e) => pick([...(e.target.files ?? [])])} />
         </div>
         {fileError && <span className="field"><span className="error" role="alert">{fileError}</span></span>}
         <div className="field">
           <span>Statements to read</span>
-          <div className="segmented" role="group" aria-label="Statements to read" style={{ justifySelf: "start" }}>
+          <div className="tabs small" role="group" aria-label="Statements to read">
             {(["individual", "consolidated"] as const).map((s) => (
               <button key={s} type="button" aria-pressed={scope === s} onClick={() => setScope(s)}>
                 {s === "individual" ? "Individual" : "Consolidated"}
@@ -81,40 +78,22 @@ export function NewAnalysis({ busy, onAnalyse }: Props) {
           </div>
           <span className="hint">Group annual reports hold both sets</span>
         </div>
-        <div className="field">
-          <span>Statement pages <span className="hint">optional</span></span>
-          <div className="field-pair">
-            <label>
-              <span className="hint">Balance sheet</span>
-              <input
-                value={pages.balanceSheet}
-                placeholder="auto"
-                inputMode="numeric"
-                onChange={(e) => setPages({ ...pages, balanceSheet: e.target.value })}
-                aria-invalid={!PAGES.test(pages.balanceSheet)}
-              />
-            </label>
-            <label>
-              <span className="hint">Income statement</span>
-              <input
-                value={pages.incomeStatement}
-                placeholder="auto"
-                inputMode="numeric"
-                onChange={(e) => setPages({ ...pages, incomeStatement: e.target.value })}
-                aria-invalid={!PAGES.test(pages.incomeStatement)}
-              />
-            </label>
+        {single && (
+          <div className="field">
+            <span>Statement pages <span className="hint">optional</span></span>
+            <PageFields pages={pages} onChange={setPages} placeholders={["auto", "auto"]} />
+            {invalid ? (
+              <span className="error">Page numbers or ranges, e.g. 75-76</span>
+            ) : (
+              <span className="hint">Found automatically; enter them when an annual report gives few values</span>
+            )}
           </div>
-          {pagesInvalid ? (
-            <span className="error">Page numbers or ranges, e.g. 75-76</span>
-          ) : (
-            <span className="hint">Found automatically; enter them when an annual report gives few values</span>
-          )}
+        )}
+        <div className="actions">
+          <button className="btn primary" type="button" onClick={analyse}>{files.length > 1 ? `Read ${files.length} files` : "Read the statement"}</button>
+          <a className="btn" href="#/">Back</a>
         </div>
-        <button className="btn primary" type="button" onClick={analyse} aria-disabled={busy} style={{ justifySelf: "start" }}>
-          {busy ? "Analysing…" : "Analyse"}
-        </button>
       </div>
-    </section>
+    </main>
   );
 }

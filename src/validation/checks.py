@@ -13,9 +13,10 @@ Severity:
 from __future__ import annotations
 
 from collections.abc import Iterable
+from typing import Literal
 
 from src.schema import FinancialStatements, Period
-from src.validation.models import CheckResult, ValidationReport
+from src.validation.models import CheckResult, CheckTerm, ValidationReport
 
 # How a part enters a sum: added, subtracted, or by its meaning whatever sign the software printed it with.
 #   "lower": always lowers the total (A.VI. advance profit distribution: printed "1 000" or "-1 000")
@@ -96,6 +97,8 @@ PART_OF_CHECKS: list[tuple[str, str, str]] = [
     ("Trade receivables C.II.1.1 ≤ long-term receivables C.II.1", "trade_receivables_long_term",
      "receivables_long_term"),
 ]  # fmt: skip
+# they pass for many numbers, so they can doubt a value but not confirm it (src/validation/review.py)
+ONE_SIDED_CHECKS = {name for name, _, _ in PART_OF_CHECKS}
 
 # Some software prints the costs negative (Osobní náklady -1 230 126): then the printed lines simply add up to the
 # total. For these checks a plain sum of the printed parts is accepted as well.
@@ -134,6 +137,10 @@ def _get(fs: FinancialStatements, key: str, period: Period) -> float | None:
 
 def _close(a: float, b: float, tolerance: float) -> bool:
     return abs(a - b) <= tolerance + 1e-6
+
+
+def _sign(sign: Sign) -> Literal[1, -1]:
+    return -1 if sign in (-1, "lower") else 1
 
 
 def _contribution(value: float, sign: Sign) -> float:
@@ -178,6 +185,8 @@ def _sum_checks(fs: FinancialStatements, tol: float, periods: Iterable[Period]) 
                     actual=actual,
                     difference=actual - total,
                     fields=[total_key, *present],
+                    terms=[CheckTerm(key=p, period=period, sign=_sign(s)) for p, (_, s) in present.items()]
+                    + [CheckTerm(key=total_key, period=period, side="right")],
                     message="" if _close(total, actual, tol) else f"sum of parts differs by {actual - total:,.0f} CZK",
                 )
             )
@@ -205,6 +214,8 @@ def _equality_checks(fs: FinancialStatements, tol: float, periods: Iterable[Peri
                     actual=a,
                     difference=a - b,
                     fields=[k for k, _ in left + right],
+                    terms=[CheckTerm(key=k, period=period, sign=_sign(s)) for k, s in left]
+                    + [CheckTerm(key=k, period=period, sign=_sign(s), side="right") for k, s in right],
                     message="" if _close(a, b, check_tol) else f"sides differ by {a - b:,.0f} CZK",
                 )
             )
@@ -237,6 +248,9 @@ def _net_checks(fs: FinancialStatements, tol: float) -> list[CheckResult]:
                 actual=net,
                 difference=net - expected,
                 fields=[key],
+                terms=[CheckTerm(key=key, period="gross")]
+                + ([CheckTerm(key=key, period="adjustment")] if item.amount("adjustment") is not None else [])
+                + [CheckTerm(key=key, period="current", side="right")],
                 message="" if ok else "netto does not equal brutto plus korekce",
             )
         )
@@ -293,6 +307,11 @@ def _part_of_checks(fs: FinancialStatements, tol: float, periods: Iterable[Perio
                     actual=part,
                     difference=part - whole if not passed else 0.0,
                     fields=[part_key, whole_key],
+                    terms=[
+                        CheckTerm(key=part_key, period=period),
+                        CheckTerm(key=whole_key, period=period, side="right"),
+                    ],
+                    relation="≤",
                     message="" if passed else f"the part is larger than the whole by {part - whole:,.0f} CZK",
                 )
             )

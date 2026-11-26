@@ -1,8 +1,9 @@
 import { Info, X } from "lucide-react";
-import { useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { api } from "../lib/api";
 import { formatAmount, formatNumber, unitLabel } from "../lib/format";
 import { PERIOD_LABEL } from "../lib/values";
-import type { ResultView } from "../types";
+import type { Company, ResultView } from "../types";
 import { Status } from "./ui";
 
 const STAGE_TONE = { ok: "ok", stub: "neutral", skipped: "neutral", error: "bad" } as const;
@@ -19,6 +20,39 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
       <dt>{label}</dt>
       <dd>{children}</dd>
     </>
+  );
+}
+
+/** The company of another IČO in ARES, for a statement whose IČO was misread (CIPW-44). */
+function Lookup({ result }: { result: ResultView }) {
+  const printed = result.statements.metadata.ico ?? "";
+  const [ico, setIco] = useState(printed);
+  const [found, setFound] = useState<{ ico: string; company?: Company; error?: string } | null>(null);
+  const own = result.company && result.company.ico === ico ? result.company : null;
+  useEffect(() => {
+    if (own || !/^\d{8}$/.test(ico)) return;
+    let alive = true;
+    api.company(ico)
+      .then((company) => alive && setFound({ ico, company }))
+      .catch((e: Error) => alive && setFound({ ico, error: e.message }));
+    return () => {
+      alive = false;
+    };
+  }, [ico, own]);
+  const company = own ?? (found?.ico === ico ? found.company : undefined);
+  const error = !own && found?.ico === ico ? found.error : undefined;
+  const invalid = ico !== "" && !/^\d{8}$/.test(ico);
+  return (
+    <label className="field lookup">
+      <span>Look up an IČO</span>
+      <input value={ico} inputMode="numeric" maxLength={8} placeholder="26161516" onChange={(e) => setIco(e.target.value.trim())} aria-invalid={invalid} />
+      {invalid ? <span className="error">IČO has 8 digits</span> : error ? <span className="error">{error}</span> : (
+        <span className="hint">
+          {company ? `${company.name ?? "Name unknown"} · ${company.nace_name ?? "industry unknown"}${company.nace ? ` (CZ-NACE ${company.nace})` : ""}` : "The company of this IČO in ARES"}
+          {printed && ico !== printed && ` · the statement says ${printed}`}
+        </span>
+      )}
+    </label>
   );
 }
 
@@ -102,6 +136,7 @@ export function About({ result }: { result: ResultView }) {
             <Row label="Source">{SOURCE[result.company.source]}{result.company.retrieved && `, ${result.company.retrieved}`}</Row>
           </dl>
         )}
+        <Lookup result={result} />
         <h3 style={{ margin: "16px 0 8px", fontSize: 14 }}>Steps</h3>
         <table className="values">
           <thead><tr><th>Step</th><th>Status</th><th className="r">Time</th><th>Note</th></tr></thead>

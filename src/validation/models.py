@@ -9,6 +9,15 @@ from pydantic import BaseModel, Field
 Severity = Literal["error", "warning"]
 
 
+class CheckTerm(BaseModel):
+    """One amount in the equation of a check, for the app to show it (CIPW-65)."""
+
+    key: str
+    period: Literal["gross", "adjustment", "current", "prior"]
+    sign: Literal[1, -1] = 1
+    side: Literal["left", "right"] = "left"
+
+
 class CheckResult(BaseModel):
     name: str
     period: Literal["current", "prior", "gross"] | None = None
@@ -18,6 +27,8 @@ class CheckResult(BaseModel):
     actual: float | None = None
     difference: float | None = None
     fields: list[str] = Field(default_factory=list)
+    terms: list[CheckTerm] = Field(default_factory=list, description="left side = right side (or ≤, see relation).")
+    relation: Literal["=", "≤"] = "="
     message: str = ""
 
 

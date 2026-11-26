@@ -79,5 +79,5 @@ def test_a_value_derived_from_a_failed_sum_is_only_proposed():
     assert out.cells == 0 and out.changes == []
     assert fs.get("inventories") == 2_939_741_000  # nothing applied
     value = fs.value("inventories", "current")
-    assert 2_439_741_000 in value.candidates and value.needs_review
+    assert 2_439_741_000 in value.proposals and value.needs_review  # derived from the sum: not a reading
     assert out.proposals >= 1

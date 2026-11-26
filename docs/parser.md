@@ -14,7 +14,10 @@ Each rule describes how Czech statements are printed, not one file.
 
 | Layout | Rule |
 | --- | --- |
-| A formula after the name: "PASIVA CELKEM (A.+B.+C.+D.)", "Rezervy (součet B.1. až B.4.)", "(ř. 80 + 84 …" | the label is also scored without the formula |
+| A formula after the name: "PASIVA CELKEM (A.+B.+C.+D.)", "Rezervy (součet B.1. až B.4.)", "(ř. 80 + 84 …" | the label is also scored without the formula, also a formula inside a formula ("(č124+4(127 až 133))", a digit read as a parenthesis; CIPW-64) |
+| A ruling of the table read as "\|" before the label or the code | not a code: dropped before a code, and alone it neither confirms nor contradicts a line (it could be the "I." of the income statement) |
+| A readable label on a row whose number and code name another line (AKTIVA CELKEM on row 004 of a form numbered three rows further) | row and code alone decide only when the label reads as no line at all |
+| The end of a word before the label, from a wrapped or vertical text beside the table ("klné Výsledek hospodaření", "ze* Výsledek") | the label is also scored without it; only one word in small letters before a capital, so "z toho Pohledávky" stays |
 | OCR garbles the označení so it stays in the label: "C.m.2.1. — Pohledávky…", "c. Závazky", "AIM. Fondy ze zisku" | the label is also scored without it; the garbled code is still compared with the field's code. A code is short (at most 4 letters) and ends at a space, so "A.V.1 Výsledek…" or "Ostat." are not cut off |
 | A garbled code deeper than the field's (B.4.3. for B.II.) | −8: it is a sub-line of that field, not the field |
 | A label wrapped over two lines | the line above is joined only when this line carries it on: it starts with a small letter and has no code of its own. The code may sit on the second line, centred with the numbers ("A.V. podílů (+/-)"), when the first line has none. A line starting with a capital or a code is a new line ("Osobní náklady" after an empty "A.3. Služby") |
@@ -53,6 +56,8 @@ Field accuracy against the ground truth (`python scripts/evaluate_extraction.py`
 | 99 statements: values the app asks to review | | 41.0 % | 26.7 % | **18 %** (96 with a PDF) |
 | 99 statements: checks failed | 485 | 475 | 470 | **343** (96 with a PDF, 460 before) |
 | 99 statements: every check passes | | 33 | 35 | |
+
+These are the steps of the development in October 2026, measured on a developer's computer. **The current numbers are measured in the Docker image** on all 15 ground truth files (1 379 values, 24 Nov 2026): 96.2 % correct, 1 wrong and not flagged (0.1 %), 13 wrong but flagged, 39 not found (`docs/ocr.md`, Versions; CI measures them on every push).
 
 The last column counts values to review as the app shows them: flagged by the parser, OCR confidence below 75 without a confirming check, or part of a failed check.
 

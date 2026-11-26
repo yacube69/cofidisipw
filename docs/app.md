@@ -17,45 +17,53 @@ Step-by-step guide with installation and troubleshooting: [run.md](run.md).
 | Development | `uvicorn src.api:app --reload`, and in `web/`: `npm install` once, then `npm run dev` | http://localhost:5173 (Vite forwards `/api` to port 8000) |
 | API only | `uvicorn src.api:app` | http://localhost:8000/api/docs (OpenAPI) |
 
-Settings (offline mode, model, OCR, upload limit) come from `config/fides.yaml` and the environment ([settings.md](settings.md)); **About this result** in the header shows the audit block of the result.
+Settings (offline mode, model, OCR, upload limit) come from `config/fides.yaml` and the environment ([settings.md](settings.md)); **About this result** on the case file shows the audit block of the result.
 
-Nothing has to be installed on the user's computer apart from Docker. Fonts are bundled, so the app also works without internet access. The outgoing calls are ARES (only the IČO, `docs/ares.md`) and the language model of the AI report, Mistral, only when a model is connected (`docs/llm.md`). There is no sign-in yet; the options for a shared server are in `docs/users.md`.
+Nothing has to be installed on the user's computer apart from Docker. Fonts are bundled, so the app also works without internet access. The outgoing calls are ARES (only the IČO, `docs/ares.md`) and the language model of the AI report, Mistral, only when a model is connected (`docs/llm.md`). Sign-in with local accounts is a setting (`auth.mode: local`); it and the options for a shared server are in `docs/users.md`.
 
 ## Screens
 
-Layout chosen from three variants on 2026-10-21 (Mobbin references in `docs/brand/inspiration.md`): **overview first** (Xero business health, 1Password Watchtower) with **the document next to the data** for the extraction (Mistral Document AI).
+The app follows the questions of the analyst, not the steps of the pipeline: which statement first, what is the risk, can I rely on the numbers, what must I check. Four screens, chosen from five proposals on 2026-11-24 (CIPW-65, `docs/decisions.md`; Mobbin references in `docs/brand/inspiration.md`). Every screen has its own address, so Back works and a link can be sent to a colleague.
 
-**When no statements are found (edge cases):** the error banner says so, and under it the app offers two fields for the page numbers of the balance sheet and the income statement and a button *Try again with these pages*; the same file is analysed again with those pages (`balance_sheet_pages`, `income_statement_pages`). The panel is shown for this error only, for a file analysed in this session (the app still holds it) and not for a viewer.
+| Screen | Address | What the user sees |
+| --- | --- | --- |
+| **Statements** | `#/` | every stored statement and the samples: company, period, rating, the models, what waits for verification. Search, filters (*To verify*, *Ready*, *High risk*) and a preview of the selected one. PDFs dropped here are read one after another |
+| **Add statements** | `#/new` | one or more PDFs, individual or consolidated statements, and for one file the pages of the statements |
+| **Case file** | `#/r/<id>` | the verdict with *Can I rely on it?* next to it; *Why*: short statements, each with its figure and the place on the page it comes from; the models on their zones, the structure of the balance sheet, the ratios against the limits, the way from operating result to profit, two years side by side, the checks, the assessment and the notes |
+| **Verify** | `#/r/<id>/verify` | one failed check at a time: the printed row large, what it may say, the check computed live. Then the amounts doubted on their own |
+| **Statement** | `#/r/<id>/statement`, `…/statement/<line>:<period>` | the statement as a table of two years; a selected line shows its box on the page, its four amounts, the checks it takes part in and the ratios and models that use it. *Checks* lists every accounting check |
 
-**Navigation (2026-11-01):** the sidebar only navigates. *New analysis* opens the upload form; under it are the files analysed in this session and the samples. A result has its steps as tabs, and *About this result* and *Export JSON* in its header. The IČO used for benchmarks is edited in the Ratios step. Notes on what was read (pages, a format Fides does not read, unit, date) stay in view under the header; notes from the checks and the re-read (signs restored, cells read again) are folded when there are more than two.
+**The sentences of the case file are written by fixed rules** (`web/src/lib/evidence.ts`) from the numbers of the statement, never by a model. A sentence that stands on an amount waiting for verification says so. The rating comes from the rules of `src/report/rating.py`, the text of the assessment from the AI report or the same rules (`docs/report.md`). The way to the profit is not drawn when its lines do not add up: a misread line would make the chart lie.
 
-**Colours and type:** one typeface, IBM Plex Sans, with tabular figures for numbers; IBM Plex Mono only for formulas and printed text. One accent, navy, for everything that can be clicked. **Red only for what failed and needs a person:** a failed check, a value to review, an error. A weak ratio, a distress zone or a high risk rating is a finding about the company, not a failure, so it is marked with an icon, not red. The brand red and yellow stay in the logo.
+**Can I rely on it?** counts the values: read without doubt, verified by hand, to verify. With values to verify the result is *Provisional*; otherwise it is *Verified by the checks* or *Verified by hand*. Notes on what was read (pages, a format Fides does not read, unit, date) stay in view under the header; notes from the checks and the re-read are folded when there are more than two.
 
-| Step | What the user sees |
+**When no statements are found (CIPW-46):** under the error the case file has two fields for the pages of the balance sheet and the income statement, and reads the same file again with them. Only for this error, not for a viewer, and while the browser still holds the file; after a reload it links to *Add statements*. The app knows the error by its text (`web/src/lib/errors.ts`); `tests/test_web_contract.py` keeps it equal to the pipeline's.
+
+**Colours and type:** one typeface, IBM Plex Sans, with tabular figures for numbers; IBM Plex Mono only for printed text. One accent, navy, for everything that can be clicked. **Red only for what failed and needs a person:** a failed check, a value to verify, an error. A weak ratio, a distress zone or a high risk rating is a finding about the company, not a failure, so it has weight and words, not red. The brand red and yellow stay in the logo; a pale yellow marks what is weak or provisional. The terms of the statement are Czech, the rest of the app English.
+
+A value is **To verify** when the parser flagged it, OCR confidence is below 75 or it breaks an accounting identity; **Check** when OCR confidence is 75–90; **Verified** when a person checked it in the app; otherwise **Confident**. Steps that are still stubs show a "Mock data" banner.
+
+### Checking values by hand (CIPW-42, CIPW-65)
+
+**On the Verify screen** the tasks are the failed checks, then the doubted amounts no failed check covers. A task opens on the amount most likely to be wrong; nothing is chosen in advance.
+
+| What is offered | Where it comes from |
 | --- | --- |
-| Overview | company, balance sheet date, scope, source; one card per step with its status; "Needs attention" (failed identities, values to review, weak ratios); the verdict |
-| Extraction | the statement page with a box around every value (grey confident, amber check, red review, navy verified by hand) and the values of the page next to it. A click on a row highlights its box and the other way round; arrow keys move through the table; zoom 100–200 %. The detail of a value has the check by hand (below) |
-| Validation | the accounting identities with status, period and difference; a value of a failed check opens on its page |
-| Ratios | ratio tiles (current, prior, change, benchmark light), IN05 and Altman Z′ with their zone |
-| AI report | rating, summary, strengths, risks, red flags, the number check of the report; a banner when the assessment is rule-based |
+| *as read* | what the page was read as, with the OCR confidence |
+| *another reading* | another reading of the same cell (the re-read, `docs/validation.md`) |
+| *the check needs it* (dashed) | computed from the other amounts of the check. **Nobody read it on the page**, and it is wrong when another amount of the check is misread too, so a warning stands next to it |
 
-A value is **Review** when the parser flagged it, OCR confidence is below 75 or it breaks an accounting identity; **Check** when OCR confidence is 75–90; **Verified** when a person checked it in the app; otherwise **Confident**. Steps that are still stubs show a "Mock data" badge and banner.
+- **Save and next** (Enter) is possible only when the check holds with the chosen amounts, and saves only the changed ones. On a doubted amount outside a check it reads *Confirm and next*.
+- **Confirm all … amounts as printed** is for a statement that really does not add up: its own button, never Enter.
+- **Not readable, skip** (S) leaves the task open; 1 to 9 choose an amount.
 
-### Checking values by hand (CIPW-42)
-
-In the Extraction step the detail of a value shows its amount in the printed unit (tis. Kč for most statements), next to its box on the page.
-
-| Action | When |
-| --- | --- |
-| **Confirm value** | a value to review or check is read right |
-| **Save correction** | the right amount typed in, or picked from *Other readings* in one click |
-| **Undo** | puts the read amount back into the field before saving |
+**On the Statement screen** the detail of a line has *Confirm value* for a value to verify, *Save correction* for a typed amount or another reading, and *Undo*. Amounts are in the printed unit (tis. Kč for most statements).
 
 After saving:
-- the value becomes **Verified** (`source: "manual"`), the next value to look at on the page opens, and the result is computed again from the reading on: checks, ratios, bankruptcy models, traffic lights, the assessment;
+- the value becomes **Verified** (`source: "manual"`) and the result is computed again from the reading on: checks, ratios, bankruptcy models, traffic lights, the assessment;
 - the checks never turn the sign of a verified value and never flag it, and a failed check no longer makes a ratio unreliable through it: the check then points at the other values in it;
 - OCR and the re-read do not run again, so they never overwrite what a person set;
-- every change is kept in `audit.corrections` (line, period, read amount, new amount, time). *About this result* lists them, the JSON export has them, and the PDF report counts the confirmed and corrected values and lists each correction.
+- every change is kept in `audit.corrections` (line, period, read amount, new amount, user, time). *About this result* lists them, the JSON export has them, and the PDF report counts the confirmed and corrected values and lists each correction.
 
 A wrong correction is put right by correcting the value again; the audit keeps both.
 
@@ -64,20 +72,23 @@ A wrong correction is put right by correcting the value again; the audit keeps b
 | Endpoint | |
 | --- | --- |
 | `GET /api/health` | liveness |
-| `GET /api/samples` | saved samples (open without OCR) |
+| `GET /api/samples` | saved samples (open without OCR), each with its file and summary |
 | `GET /api/dictionary` | line items: key, code, Czech label, English name |
 | `GET /api/company/{ico}` | the company in ARES (name, legal form, address, CZ-NACE, size; `docs/ares.md`), 404 with the reason when unknown |
 | `POST /api/analyse` | PDF (a file that cannot be opened is refused with 415 or 422 and a message, see `docs/pipeline.md`, "Files that cannot be read"; form field `file`, optional `scope` = individual / consolidated, `balance_sheet_pages` and `income_statement_pages` such as `75-76`, which replace the page locator) → result view |
-| `GET /api/results/{id}` | result view: `Result` without `page_words`, plus `id`, `page_sizes` (PDF points) and `stubbed_stages` |
+| `GET /api/results/{id}` | result view: `Result` without `page_words`, plus `id`, `page_sizes` (PDF points), `stubbed_stages` and `limits` (the limits of the ratios and the zones of the models, for the charts) |
 | `GET /api/results/{id}/pages/{page}` | page image (JPEG, 144 dpi) |
 | `GET /api/results/{id}/export` | full `Result` JSON as a download |
 | `GET /api/results/{id}/report.pdf` | the PDF report (`docs/report.md`) |
-| `GET /api/results` | the stored results, newest first: id, file, company, IČO, owner, time (CIPW-60) |
+| `GET /api/results` | the stored results, newest first: id, file, company, IČO, owner, time (CIPW-60) and the summary of the list: rating, models, values to verify, failed checks (`src/summary.py`) |
 | `DELETE /api/results/{id}` | deletes a stored result with its PDF and corrections: its owner or an admin |
 | `GET /api/auth/me`, `POST /api/auth/login`, `POST /api/auth/logout` | sign-in mode and user; sign in with `{name, password}` (a session cookie), sign out (CIPW-62, `docs/users.md`) |
 | `POST /api/results/{id}/corrections` | JSON `{key, period, value, reason?}`, the amount in CZK: confirms (the same amount) or corrects one value by hand and computes the rest again → result view; 404 for a line the statement does not have |
+| `POST /api/results/{id}/corrections/batch` | JSON `{values: [{key, period, value, reason?}]}`: several amounts at once, all or none → result view |
+| `GET /api/results/{id}/review` | what to verify, in order: failed checks, then doubted amounts, each with its amounts and the suggested one (`src/review_desk.py`) |
+| `POST /api/results/{id}/trial` | the same JSON as the batch → the checks as they would be with these amounts; nothing is saved |
 
-**Storage (CIPW-60).** Every analysed file is stored with its result, its PDF, its owner and every later correction in `outputs/fides.db` (SQLite, `src/storage.py`), so it survives a restart. The sidebar lists the stored results, newest first. The last `api.max_results` are also kept in memory, so page images and corrections do not read the database again. A result is stored compressed; `storage.keep_days` deletes old ones. Samples are never stored.
+**Storage (CIPW-60).** Every analysed file is stored with its result, its PDF, its owner and every later correction in `outputs/fides.db` (SQLite, `src/storage.py`), so it survives a restart. The *Statements* screen lists the stored results, newest first. The last `api.max_results` are also kept in memory, so page images and corrections do not read the database again. A result is stored compressed, with its summary next to it, so the list opens without reading the results; `storage.keep_days` deletes old ones. Samples are never stored.
 
 **Sign-in (CIPW-62).** With `auth.mode: local` every endpoint but `health` and `auth` needs a signed-in user, and the role decides what is allowed: *viewer* reads, *analyst* also uploads and corrects, *admin* also deletes. Without sign-in (`none`, the default) the app works as before. `docs/users.md` describes the accounts and the options for Active Directory and SSO.
 
@@ -91,9 +102,10 @@ A wrong correction is put right by correcting the value again; the audit keeps b
 | --- | --- |
 | `src/api.py` | FastAPI app; also serves `web/dist` when it exists |
 | `web/src/types.ts` | TypeScript types of the result view (keep in sync with `src/result.py` and `src/schema.py`) |
-| `web/src/lib/` | API calls, Czech number formatting, value confidence, step summaries (unit tests in `lib.test.ts`) |
-| `web/src/components/` | the navigation sidebar, the new analysis form and one component per step |
+| `src/summary.py`, `src/review_desk.py` | the summary of a result for the list; the tasks of the Verify screen and the trial of amounts |
+| `web/src/lib/` | API calls, addresses (`route.ts`), Czech number formatting, value confidence, the sentences and charts of the case file (`evidence.ts`); unit tests in `lib.test.ts` |
+| `web/src/components/` | one component per screen: `Portfolio`, `NewAnalysis`, `CaseFile` (with `Charts`, `Gauge`, `RetryWithPages`), `ReviewDesk`, `Workbench`; `PageSource` is the crop of the page |
 | `web/src/styles.css` | brand tokens from `docs/brand/fides.html`, light and dark mode |
-| `web/src/App.test.tsx` | renders every step from the saved sample |
+| `web/src/App.test.tsx` | renders every screen from the saved sample and works with it |
 
 Checks: `pytest tests/test_api.py`; in `web/`: `npm run typecheck`, `npm test`, `npm run build`. CI runs all of them, and `docker.yml` starts the image and opens the app, a sample and a page image.

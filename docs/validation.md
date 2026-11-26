@@ -28,7 +28,7 @@
 | Financial sub-lines | IV.1 + IV.2 = IV, V.1 + V.2 = V, VI.1 + VI.2 = VI, J.1 + J.2 = J |
 | Long-term liabilities | C.I.1 + … + C.I.9 = C.I: covers long-term bank loans and trade payables |
 | Short-term liabilities | C.II.1 + … + C.II.8 = C.II: covers short-term bank loans and trade payables |
-| Trade receivables | C.II.1.1 ≤ C.II.1 and C.II.2.1 ≤ C.II.2 (a part of a section cannot exceed it) |
+| Trade receivables | C.II.1.1 ≤ C.II.1 and C.II.2.1 ≤ C.II.2 (a part of a section cannot exceed it). It passes for many numbers, so it can doubt a value but never confirms one (CIPW-64) |
 
 **Warnings**: worth a look, not necessarily wrong: profit after tax = profit for the period (unless there is a line M.), negative values where none are expected, year-over-year change above 500 %, and every value the parser flagged ("Value needs review").
 
@@ -61,9 +61,9 @@ On the 99 collected statements this lowers the values to review from 41 % to 27 
 2. **Doubted cells, one by one.** The current and prior values of every failed check, and the empty cells of lines a check uses (the parser found the line, OCR gave no number), are also read from a crop of the cell (its row, the width of its column), one line, digits only. Two attempts: the grey crop as it is, and a 1.5× finer crop with adaptive thresholding. They were chosen by reading the misread cells of the ground truth scans with 36 settings: together they find the right number for 20 of 25. A dash a ruling adds before or after the number is also tried without it.
 3. **What is taken.** A reading replaces a value only when the checks agree better with it: fewer checks fail and none that held fails, or an empty cell makes a check run and pass. One cell at a time, then two cells of the same failed check together (two misread values in one sum are fixed only together).
 4. **Never silent.** A taken reading keeps a note ("re-read at higher resolution: '2575872' read as '7575872', the checks agree"), the old reading stays among `Value.candidates`, the result lists every change (`Result.reread`) and its warnings name them.
-5. **What stays in doubt.** The values of checks that still fail stay flagged for review with every reading as a candidate, plus the value that would make the check pass (derived from the sum: offered, never applied). The app shows them as "Other readings"; picking one is CIPW-42.
+5. **What stays in doubt.** The values of checks that still fail stay flagged for review with every reading as a candidate (`Value.candidates`). The value that would make the check pass is kept apart, in `Value.proposals`: it is derived from the sum, nobody read it on the page, so it is offered and never applied. On current assets of Mondi Štětí 2025 it is wrong, because two amounts of the sum are misread. The *Verify* screen shows readings and proposals differently (`docs/app.md`, CIPW-65).
 
-**Results.** Ground truth (`python scripts/evaluate_extraction.py`, `--no-reread` for the comparison):
+**Results.** Ground truth (`python scripts/evaluate_extraction.py`, `--no-reread` for the comparison; October 2026, on a developer's computer; the current numbers come from the Docker image: `docs/ocr.md`, Versions):
 
 | | without re-read | with re-read |
 | --- | --- | --- |

@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
+import cv2
 import pymupdf
 
 from src.extraction.locate import locate_one_set
@@ -19,6 +21,7 @@ from src.extraction.types import PageWords
 from src.schema import FinancialStatements, GroundTruth
 from src.settings import get_settings
 from src.validation.review import validate_and_review
+from src.version import tesseract_version
 
 ROOT = Path(__file__).resolve().parents[1]
 CACHE = get_settings().paths.outputs / "cache" / "pagewords"
@@ -74,8 +77,17 @@ class FileReport:
         return self.count("wrong")
 
 
+@lru_cache(maxsize=1)
+def reader_versions() -> str:
+    """The programs that turn a page into words: another version of one of them may read it differently (CIPW-64)."""
+    get_settings().apply_tesseract()
+    return f"tesseract {tesseract_version()}, pymupdf {pymupdf.VersionBind}, opencv {cv2.__version__}"
+
+
 def cached_read(doc: pymupdf.Document, file: str, page: int, config: OcrConfig = DEFAULT) -> PageWords:
-    key = hashlib.sha1(f"{file}|{page}|{config.describe()}|{config.tesseract_config}".encode()).hexdigest()[:12]
+    """A page as it was read before with the same settings and the same versions, else read now."""
+    source = f"{file}|{page}|{config.describe()}|{config.tesseract_config}|{reader_versions()}"
+    key = hashlib.sha1(source.encode()).hexdigest()[:12]
     path = CACHE / f"{Path(file).stem}_p{page}_{key}.json"
     if path.exists():
         return PageWords.model_validate_json(path.read_text(encoding="utf-8"))

@@ -36,6 +36,15 @@ export function accountingChecks(checks: CheckResult[]): CheckResult[] {
   return checks.filter((c) => !isReviewNote(c));
 }
 
+/** What a failed check means, in words: the line it is about instead of its formula (CIPW-65). */
+export function checkTitle(check: CheckResult, names: Map<string, string>): string {
+  const net = /^Net = gross − adjustment \((.+)\)$/.exec(check.name);
+  if (net) return `${names.get(net[1]) ?? net[1]}: gross and correction do not give the net amount`;
+  const colon = check.name.indexOf(": ");
+  if (colon > 0) return `${check.name.slice(0, colon)}: the lines do not add up`;
+  return `${check.name} does not hold`;
+}
+
 export interface ValueRow {
   id: string; // key:period, unique within a result
   key: string;
@@ -57,11 +66,13 @@ export function failedFields(checks: CheckResult[]): Map<string, string[]> {
   const out = new Map<string, string[]>();
   for (const check of checks) {
     if (check.passed || check.severity !== "error") continue;
+    // the amounts of the equation; results saved before CIPW-65 name only the lines
     const period = check.period === "gross" || check.period === null ? "current" : check.period;
-    for (const field of check.fields) {
-      const id = `${field}:${period}`;
-      out.set(id, [...(out.get(id) ?? []), check.name]);
-    }
+    const net = check.name.startsWith("Net = gross");
+    const ids = check.terms?.length
+      ? check.terms.map((t) => `${t.key}:${t.period}`)
+      : check.fields.flatMap((f) => (net ? ["gross", "adjustment", "current"] : [period]).map((p) => `${f}:${p}`));
+    for (const id of ids) out.set(id, [...(out.get(id) ?? []), check.name]);
   }
   return out;
 }

@@ -52,7 +52,7 @@ Plain rows are read almost perfectly. The remaining misses are bold digits on sh
 
 `python scripts/ocr_grid.py --scans` reads the statement pages of every scanned, complete ground truth file with one setting, parses them, runs the checks and the re-read of doubted cells (as the pipeline does) and scores the values against the ground truth. Each setting changes one thing from the default, so its effect is clear. The settings were first compared on the four hardest scans (Mondi with shaded totals, `26915758` with a stamp over the liabilities, `28297580`, `28437098`), then the most promising ones on all nine scans.
 
-All 9 scanned ground truth files, 870 values (22 Oct 2026):
+All 9 scanned ground truth files, 870 values (22 Oct 2026, on a developer's computer; the image's numbers are in *Versions* below):
 
 | Setting | Values correct | Wrong, not flagged | Not found | s / page* |
 | --- | --- | --- | --- | --- |
@@ -89,6 +89,81 @@ Almost all the time of a scan goes to Tesseract. Two changes, both with exactly 
 **Light vs full locator** on the 42 index PDFs with scanned pages: the same pages on all 42; the light one decided on 20, fell back 3 times, the other 19 have fewer than 10 scanned pages and are read whole at once. Index accuracy unchanged (67 of 68, the known Shoptet failure). On 6 cores both take about the same time in total (665 s vs 678 s): the light one wins on long PDFs (`60193336_2025`, 194 pages: 65 s vs 110 s) and loses a few seconds on mid-size scans and on a fallback. It reads 35 % less (the top third instead of whole pages), so it gains more on a machine with fewer cores, such as a small server running the Docker image.
 
 Settings (`config/fides.yaml`, `performance`): `ocr_workers` (0 = one per CPU core), `tesseract_threads` (1), `light_locator` (true). `scripts/run_reading.py` runs files in parallel processes and reads the pages of each one at a time.
+
+## Versions: the Docker image is the reference (CIPW-64)
+
+The same scan is read a little differently by another version of Tesseract. **Cofidis runs the image, so only the image's numbers are quoted** (report, presentation, CIPW-19). Today, on the ground truth (15 files, 1 379 values, 24 Nov 2026): **96.2 % correct, 1 wrong and not flagged (silent error), 13 wrong but flagged for review, 39 not found.**
+
+How it got there (the same ground truth, each time in the image, the last column on a developer's computer with Tesseract 5.4.0 for Windows):
+
+| | Tesseract 5.5.0, parser before | 5.5.0, parser now | **5.5.4, parser now** | developer's computer before |
+| --- | --- | --- | --- | --- |
+| values correct | 95.1 % | 95.7 % | **96.2 %** | 96.1 % |
+| silent errors | 4 | 1 | **1** | 3 |
+| wrong but flagged | 12 | 11 | **13** | 12 |
+| not found | 51 | 47 | **39** | 39 |
+
+**What makes the difference is the version of Tesseract** (measured in the image, with nothing else changed):
+- Tesseract 5.5.0 built from its source gave the same counts for every file as Debian's package, so the compiler is not the reason; 5.5.4 built the same way gave 95.9 % with the parser of that day.
+- 5.3.0 (Debian 12) gave 86.9 %: it read the pages it found like 5.5.0, but the page locator missed two statements. 5.4.0 from its source crashed in the image and was not measured.
+- The libraries are not the reason: OpenCV 5.0.0.93, PyMuPDF 2.0, and both with Pillow 12.3.0 gave the same counts for every file as the image's own versions.
+
+Many of the values that are not found are printed zeros (all 6 that 5.5.0 missed on `47114983_2024`).
+
+**5.5.4 or Debian's 5.5.0?** On the 48 scans without ground truth, where nothing was tuned, the two are about equal (same parser):
+
+| 48 scans without ground truth | 5.5.0 | 5.5.4 |
+| --- | --- | --- |
+| values read | 5 439 | 5 434 |
+| values to review | 1 128 | 1 086 |
+| accounting checks failed | 309 of 1 998 | 298 of 1 999 |
+| models with a score | 59 | 55 |
+
+The four scores 5.5.4 does not give are two companies whose inputs fail the checks (one had IN05 23.3 and Altman Z′ 73.1, which is not a real score). 5.5.4 is better on the ground truth and fixes the 14 CVEs the Debian tracker lists as open for 5.5.0 (24 Nov 2026). By their titles most need a manipulated model file, and Fides uses its own models, so this was not urgent.
+
+Four CI runs on different processors (AMD EPYC 7763 and 9V74, Intel Xeon 6973P-C) gave identical counts for every file with the same versions (5.5.0).
+
+**What is fixed**
+
+| Part | Where | Today |
+| --- | --- | --- |
+| Debian, Python | `Dockerfile`: `FROM python:…@sha256:…` | Debian 13 (trixie), Python 3.12.16 |
+| Tesseract | `Dockerfile`: the release and its commit (`TESSERACT_VERSION`, `TESSERACT_COMMIT`), built from source | 5.5.4 |
+| Leptonica | `Dockerfile`: `libleptonica6=…`, `libleptonica-dev=…` | 1.84.1-4 |
+| OCR models | `models/tessdata` in Git | official `tessdata` (ces, eng) |
+| Python packages, also the ones the others need | `requirements.lock` (`==`) | 60 packages |
+| Web app | `Dockerfile`: `FROM node:…@sha256:…`, `web/package-lock.json` | Node 22.23.5 |
+
+`tests/test_image_versions.py` refuses a package without a version, and CI compares the packages in the image with the lock. Not fixed: the other Debian libraries that are installed with them (`libgl1`, `libglib2.0-0`, image decoders such as libpng); they hand the pixels of a page over without loss, so they should not change a reading.
+
+`requirements.txt` stays the list of what Fides needs, with minimum versions. A package added there must also be added to `requirements.lock` (the test says so).
+
+**Measure in the image**
+
+- **In CI:** every push measures the ground truth in the image (`docker.yml`, *Extraction accuracy in the image*). The table is a notice on the run's page, the details are in the artifact `image-evaluation` (`evaluation.json`: every value that is not right). Below 96 % or above 1 silent error the run fails and nothing is published; raise the thresholds when the extraction gets better.
+- **On your computer with Docker** (`docs/run.md`):
+
+  ```bash
+  docker compose build
+  docker compose run --rm fides python scripts/evaluate_extraction.py --json outputs/evaluation.json
+  ```
+
+- **In the dev container** (VS Code, *Reopen in Container*): it is built from the same `Dockerfile`, so `python scripts/evaluate_extraction.py` reads with the same versions.
+
+The cache of read pages (`outputs/cache/pagewords`) belongs to the versions that read them, so results of two machines never mix. The first line of the output names the versions.
+
+**Change a version on purpose**
+
+1. On a branch, change the version where it is fixed:
+   - *Base image:* `docker buildx imagetools inspect python:3.12-slim-trixie` prints the current digest; put it and the full version (`3.12.16-slim-trixie`) into `FROM`.
+   - *Tesseract:* a release on [GitHub](https://github.com/tesseract-ocr/tesseract/releases) and its commit: `git ls-remote --tags https://github.com/tesseract-ocr/tesseract "5.5.4^{}"`.
+   - *Leptonica:* the version on [packages.debian.org](https://packages.debian.org/trixie/libleptonica6), the same for both packages. When Debian replaces a fixed version, the build stops with "Version … was not found".
+   - *One Python package:* its line in `requirements.lock`.
+   - *All Python packages:* `docker run --rm -v "$PWD:/w" -w /w python:3.12.16-slim-trixie sh -c "pip install -q -r requirements.txt && python scripts/versions.py --freeze"` prints the new list. Without Docker: let the `Dockerfile` install `requirements.txt` for one push; the run stops at the comparison and its notice *Python packages in the image* is the new list.
+2. Push. CI measures the accuracy with the new versions.
+3. Compare with the table above. Merge when it is not worse, and write the numbers here and in `docs/decisions.md`.
+
+Fixed versions get no security updates by themselves: check the base image and the packages at the latest before each release (`docs/production.md`).
 
 ## Batch run on all statements (`scripts/run_reading.py`)
 

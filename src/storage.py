@@ -11,6 +11,7 @@ Backup: copy the file while Fides is stopped, or `sqlite3 outputs/fides.db ".bac
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import zlib
 from collections.abc import Iterator
@@ -21,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from src.result import Result
+from src.summary import summarise
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS results (
@@ -32,7 +34,8 @@ CREATE TABLE IF NOT EXISTS results (
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     result BLOB NOT NULL,
-    pdf BLOB
+    pdf BLOB,
+    summary TEXT
 );
 CREATE INDEX IF NOT EXISTS results_by_time ON results (created_at);
 CREATE TABLE IF NOT EXISTS users (
@@ -71,6 +74,8 @@ class Store:
             with self.connect() as db:
                 db.execute("PRAGMA journal_mode=WAL")
                 db.executescript(SCHEMA)
+                if "summary" not in {row["name"] for row in db.execute("PRAGMA table_info(results)")}:
+                    db.execute("ALTER TABLE results ADD COLUMN summary TEXT")  # a database from before CIPW-65
         except (OSError, sqlite3.OperationalError) as exc:
             raise PermissionError(
                 f"Fides cannot write its database {self.path} ({exc}). In Docker the app runs as uid 10001: on Linux "
@@ -98,12 +103,13 @@ class Store:
         now = _now()
         with self.connect() as db:
             db.execute(
-                """INSERT INTO results (id, file, company, ico, owner, created_at, updated_at, result, pdf)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """INSERT INTO results (id, file, company, ico, owner, created_at, updated_at, result, pdf, summary)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                    ON CONFLICT (id) DO UPDATE SET company = excluded.company, ico = excluded.ico,
-                       updated_at = excluded.updated_at, result = excluded.result,
+                       updated_at = excluded.updated_at, result = excluded.result, summary = excluded.summary,
                        pdf = COALESCE(excluded.pdf, results.pdf)""",
-                (result_id, result.file, result.display_name, meta.ico, owner, now, now, data, pdf),
+                (result_id, result.file, result.display_name, meta.ico, owner, now, now, data, pdf,
+                 json.dumps(summarise(result), ensure_ascii=False)),
             )
 
     def load(self, result_id: str) -> StoredResult | None:
@@ -115,15 +121,27 @@ class Store:
         return StoredResult(result, row["pdf"], row["owner"], row["created_at"])
 
     def list(self, owner: str | None = None, limit: int = 100) -> list[dict[str, Any]]:
-        """The stored results, newest first, without their data; only one owner's when `owner` is given."""
+        """The stored results, newest first, with their summary (src/summary.py) but without their data; only one
+        owner's when `owner` is given. A result stored before CIPW-65 gets its summary the first time it is listed."""
         where, args = ("WHERE owner = ?", [owner]) if owner is not None else ("", [])
         with self.connect() as db:
             rows = db.execute(
-                f"SELECT id, file, company, ico, owner, created_at, updated_at FROM results {where} "
+                f"SELECT id, file, company, ico, owner, created_at, updated_at, summary FROM results {where} "
                 "ORDER BY created_at DESC, rowid DESC LIMIT ?",
                 [*args, limit],
             ).fetchall()
-        return [dict(r) for r in rows]
+        stored = [(dict(r), r["summary"]) for r in rows]
+        return [{**r, "summary": json.loads(text) if text else self._summary(r["id"])} for r, text in stored]
+
+    def _summary(self, result_id: str) -> dict[str, Any] | None:
+        stored = self.load(result_id)
+        if stored is None:
+            return None
+        summary = summarise(stored.result)
+        text = json.dumps(summary, ensure_ascii=False)
+        with self.connect() as db:
+            db.execute("UPDATE results SET summary = ? WHERE id = ?", (text, result_id))
+        return summary
 
     def owner(self, result_id: str) -> tuple[bool, str | None]:
         """(stored, owner) of a result."""

@@ -52,6 +52,9 @@ class Value(BaseModel):
         None, description="An accounting check that passed with this value: no review needed even if OCR was unsure."
     )
     candidates: list[float] = Field(default_factory=list, description="Alternative readings (CIPW-11).")
+    proposals: list[float] = Field(
+        default_factory=list, description="Amounts a failed check would need: derived, not read (CIPW-65)."
+    )
     note: str | None = None
 
 
