@@ -348,19 +348,15 @@ def stage_report(result: Result, ctx: Context) -> StageStatus:
     # CIPW-17: numbers that are not in the data: the report is written once more, with a note naming them
     attempts = run_with_retry(write, lambda made: check_report(made.report, data, [report_settings.worsening_pct]))
     run = attempts.run
-    ctx.extra["number_attempts"] = {
+    kept_first = run is attempts.first_run
+    ctx.extra["number_attempts"] = {  # `stage_check_numbers` records it in `number_check` and warns
         "first_try_ok": attempts.first_try_ok,
         "retried": attempts.retried,
         "first_unverified": attempts.first_unverified,
+        "kept": "first" if kept_first else "second",
     }
-    if attempts.retried:
-        kept_first = run is attempts.first_run
-        result.warnings.append(  # "check_numbers: ": a correction that replaces the report removes it with the rest
-            f"check_numbers: not in the data ({', '.join(attempts.first_unverified)}); the report was written again "
-            + ("once, the second was no better and the first is shown" if kept_first else "once, the second is shown")
-        )
-        if not kept_first:  # what the first call said about itself is not lost with the report
-            run.warnings[:0] = [f"first report: {w}" for w in attempts.first_run.warnings]
+    if attempts.retried and not kept_first:  # what the first call said about itself is not lost with its report
+        run.warnings[:0] = [f"first report: {w}" for w in attempts.first_run.warnings]
     models = [run.model]
     if run.ok and language != "en":
         english = run
@@ -396,6 +392,7 @@ def stage_check_numbers(result: Result, ctx: Context) -> StageStatus:
     A rule-based report takes its numbers from the data itself. The report was written again once when the first
     one had numbers that are not in the data (`stage_report`); what is still wrong is flagged here, with the place
     of every number in its text for the app (CIPW-18), and `status` says "contains_unverified_numbers"."""
+    before = result.number_check  # the check of the report shown so far: None in a first run, set after a recompute
     result.number_check = None  # never the check of another report: after a correction the report may be a new one
     if ctx.options.skip_report or result.report is None:
         return "skipped"
@@ -403,11 +400,27 @@ def stage_check_numbers(result: Result, ctx: Context) -> StageStatus:
         ctx.notes["check_numbers"] = "rule-based report: its numbers are the data's own"
         return "skipped"
     check = check_report(result.report, assessment_input_from_result(result), [ctx.settings.report.worsening_pct])
-    attempts = ctx.extra.get("number_attempts") or {}  # empty after `recompute`: no model call, no first try
+    attempts = ctx.extra.get("number_attempts")
+    if attempts is None and before:  # a recompute makes no model call: an AI report that stays keeps its retry record
+        attempts = {
+            "first_try_ok": before.get("passed_first_try"),
+            "retried": before.get("retried"),
+            "first_unverified": before.get("first_unverified"),
+            "kept": before.get("retry_kept"),
+        }
+    attempts = attempts or {}
     check["passed_first_try"] = attempts.get("first_try_ok")
     check["retried"] = bool(attempts.get("retried"))
     check["first_unverified"] = attempts.get("first_unverified") or []
+    check["retry_kept"] = attempts.get("kept") if check["retried"] else None  # "first" or "second"
     result.number_check = check
+    if check["retried"]:  # a "check_numbers: " warning: `recompute` removes it and this stage writes it again
+        first_kept = check["retry_kept"] == "first"
+        shown = "the first is shown, the second was no better" if first_kept else "the second is shown"
+        result.warnings.append(
+            f"check_numbers: not in the data ({', '.join(check['first_unverified'])}); "
+            f"the report was written again once, {shown}"
+        )
     unverified = check["unverified"]
     if unverified:
         result.warnings.append(f"check_numbers: not in the data: {', '.join(unverified)}")

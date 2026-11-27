@@ -287,6 +287,35 @@ def test_confirming_a_value_keeps_the_ai_report_the_person_paid_for(tiny_pdf, mo
     assert again.report["data_quality_note"].count("confirmed by a person") == 1
 
 
+def test_confirming_a_value_keeps_the_record_of_the_retry(tiny_pdf, monkeypatch, llm_settings):
+    """CIPW-17: the AI report stays after a confirmation, so does the record that it was written twice (and paid
+    twice): `llm_usage` still counts both calls."""
+    llm_settings.report.language = "en"
+    ask = _Sequence(_answer("Equity ratio is 83.4 %."), _answer("Equity ratio is 84.1 %."), cost=0.01)
+    _connect(monkeypatch, llm_settings, ask)
+    result = run_pipeline(tiny_pdf)
+    fields = ("retried", "passed_first_try", "first_unverified", "retry_kept")
+    before = {key: result.number_check[key] for key in fields}
+    assert before == {"retried": True, "passed_first_try": False, "first_unverified": ["83.4"], "retry_kept": "second"}
+
+    fixed = correct(result, "total_assets", "current", result.statements.get("total_assets"), settings=llm_settings)
+
+    assert fixed.report["source"] == "llm"  # the AI report stays
+    assert {key: fixed.number_check[key] for key in fields} == before
+    assert any(w.startswith("check_numbers: not in the data (83.4)") and "written again" in w for w in fixed.warnings)
+    assert fixed.llm_usage.cost_usd == pytest.approx(0.02) and len(ask.calls) == 2  # two payments, no third
+
+
+def test_a_report_that_was_written_once_keeps_no_retry_record_after_a_confirmation(
+    tiny_pdf, monkeypatch, llm_settings
+):
+    result, _ = _ai_result(tiny_pdf, monkeypatch, llm_settings)
+    fixed = correct(result, "total_assets", "current", result.statements.get("total_assets"), settings=llm_settings)
+    check = fixed.number_check
+    assert check["retried"] is False and check["passed_first_try"] is True and check["retry_kept"] is None
+    assert not any("written again" in w for w in fixed.warnings)
+
+
 def test_a_kept_czech_report_gets_its_note_in_czech(tiny_pdf, monkeypatch, llm_settings):
     llm_settings.report.language = "cs"
     _connect(monkeypatch, llm_settings, FakeAsk(_answer("Short.")))
