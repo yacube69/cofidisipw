@@ -59,6 +59,8 @@ from src.pipeline import run_pipeline
 from src.ratios.benchmarks import LIMITS, limits
 from src.report.fallback import rule_based_report
 from src.report.pdf import render_report, report_filename
+from src.report.excel import excel_filename, render_excel
+from src.report.archive import archive_filename, build_analysis_archive, parse_analysis_archive
 from src.result import PipelineOptions, Result
 from src.review_desk import tasks, trial
 from src.schema import Period
@@ -409,6 +411,53 @@ def report_pdf(result_id: str, user: Viewer) -> Response:
         headers={"Content-Disposition": f'attachment; filename="{report_filename(result)}"'},
     )
 
+
+@app.get("/api/results/{result_id}/export.xlsx")
+def export_xlsx(result_id: str, user: Viewer) -> Response:
+    result = _get(result_id, user).result
+    return Response(
+        render_excel(result),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{excel_filename(result)}"'},
+    )
+
+
+@app.get("/api/results/{result_id}/export.zip")
+def export_archive(result_id: str, user: Viewer) -> Response:
+    stored = _get(result_id, user)
+    archive_bytes = build_analysis_archive(stored.result, stored.pdf, zoom=ZOOM)
+    return Response(
+        archive_bytes,
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{archive_filename(stored.result)}"'},
+    )
+
+
+@app.post("/api/results/import")
+def import_archive(
+    user: Analyst,
+    file: Annotated[UploadFile, File(description="Saved analysis ZIP bundle (result.json + page images)")],
+) -> dict:
+    raw_bytes = file.file.read(MAX_UPLOAD + 1)
+    if len(raw_bytes) > MAX_UPLOAD:
+        raise HTTPException(413, f"The file is larger than {MAX_UPLOAD // 2**20} MB")
+    try:
+        result, page_images = parse_analysis_archive(raw_bytes)
+    except Exception as exc:
+        raise HTTPException(422, f"Invalid analysis archive: {exc}") from exc
+
+    pages_dir = FIXTURES / "pages"
+    pages_dir.mkdir(parents=True, exist_ok=True)
+    stem = Path(result.file).stem or "analysis"
+    for page_num, img_bytes in page_images.items():
+        target = pages_dir / f"{stem}_p{page_num}.jpg"
+        if not target.exists():
+            target.write_bytes(img_bytes)
+
+    result_id = uuid.uuid4().hex[:12]
+    stored = Stored(result, pdf=None, owner=user.name)
+    _remember(result_id, stored)
+    return _view(result_id, stored)
 
 class CorrectionIn(BaseModel):
     key: str = Field(description="Line item key, e.g. 'current_assets'.")
