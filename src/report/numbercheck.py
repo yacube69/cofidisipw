@@ -18,12 +18,21 @@ of the input at every scale, which let invented figures through):
 Whole numbers from 0 to 60 without a % sign, a scale word or a currency (counts, days, "3 of 4 checks") and the
 years around the period are always allowed. The sign counts: a loss is not a profit (see `_sign_ok` for what is
 checked and what is not). The check says what it found; it never changes the report.
+
+`check_numbers` returns `numbers_found`, `unverified` (the numbers as printed, each once) and `passed`: the app and the
+tests read these. `check_report` returns the same and adds `flagged` (every place of a number that is not in the data:
+the field of the report, the number as printed, its position in the text of the field and the words around it, for
+the highlighting in the app, CIPW-18) and `status` ("ok" or "contains_unverified_numbers").
+
+`run_with_retry` is the second half of CIPW-17: when numbers are flagged, the report is written once more, with a note
+(`retry_note`) naming them; the better of the two reports stays. The pipeline (`stage_report`) calls it.
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
 from typing import Any
 
 from src.report.generate import _NUMBER
@@ -36,6 +45,8 @@ _SCALE_WORDS: list[tuple[re.Pattern[str], float]] = [
 ]
 _CURRENCY = re.compile(r"\s*(?:CZK|Kč|Kc|korun\w*)", re.I)
 _PERCENT = re.compile(r"\s*(?:%|per ?cent|procent\w*)", re.I)
+STATUS_OK = "ok"
+STATUS_UNVERIFIED = "contains_unverified_numbers"
 SMALL_WHOLE = range(0, 61)  # counts of ratios, days of a date, "3 of 4 checks": not data of the input
 
 # words around a number that say it is negative (or a fall); a negative figure printed without a minus needs one
@@ -127,17 +138,20 @@ def _buckets(data: dict[str, Any], allowed: Iterable[float]) -> tuple[Known, Kno
     return amounts, percents, plain
 
 
-def _texts(report: dict[str, Any]) -> list[str]:
-    """What the model writes: the summary, the lists, the data quality note. Not the recommendation (code)."""
+def _fields(report: dict[str, Any]) -> list[tuple[str, str]]:
+    """What the model writes, as (field, text): the summary, the lists, the data quality note. Not the
+    recommendation (code). The field is the place the app can highlight: `summary`, `risks[1]`, ..."""
     rating = report.get("rating") or {}
-    return [
-        report.get("summary") or "",
-        *(report.get("strengths") or []),
-        *(report.get("risks") or []),
-        *(report.get("red_flags") or []),
-        rating.get("reasoning") or "",
-        report.get("data_quality_note") or "",
-    ]
+    fields = [("summary", report.get("summary") or "")]
+    for name in ("strengths", "risks", "red_flags"):
+        fields += [(f"{name}[{i}]", text) for i, text in enumerate(report.get(name) or [])]
+    fields.append(("rating.reasoning", rating.get("reasoning") or ""))
+    fields.append(("data_quality_note", report.get("data_quality_note") or ""))
+    return fields
+
+
+def _texts(report: dict[str, Any]) -> list[str]:
+    return [text for _, text in _fields(report)]
 
 
 def _parse(token: str) -> tuple[float, int, bool] | None:
@@ -196,19 +210,19 @@ def _sign_ok(signs: set[int], printed_negative: bool, before: str, after: str, a
     return not (amount and signs == {1} and _LOSS.search(_since_profit(own_before)))
 
 
-def check_numbers(report: dict[str, Any], data: dict[str, Any], allowed: Iterable[float] = ()) -> dict[str, Any]:
-    """`{"numbers_found": n, "unverified": [numbers as printed], "passed": bool}` for a report and its input.
-    `allowed`: numbers of the settings the text may repeat (the worsening limit of the prompt, in %)."""
+def _scan(report: dict[str, Any], data: dict[str, Any], allowed: Iterable[float]) -> tuple[int, list[dict[str, Any]]]:
+    """(numbers found, the places of the numbers that are in no field of the data)."""
     amounts, percents, plain = _buckets(data, allowed)
     period = str((data.get("company") or {}).get("period_end") or "")
     year = int(period[:4]) if period[:4].isdigit() else None
     years = {str(y) for y in range(year - 3, year + 2)} if year else set()
 
-    found, unverified = 0, []
-    for text in _texts(report):
+    found, flagged = 0, []
+    for name, text in _fields(report):
         end = 0
         for match in _NUMBER.finditer(text):
-            token = match.group(0).strip()
+            raw = match.group(0)
+            token = raw.strip()
             before, after = text[max(end, match.start() - _CONTEXT) : match.start()], text[match.end() :]
             wide = text[max(0, match.start() - _CONTEXT) : match.start()]  # also what lies before the last number
             end = match.end()
@@ -222,9 +236,34 @@ def check_numbers(report: dict[str, Any], data: dict[str, Any], allowed: Iterabl
             if value == int(value) and decimals == 0 and int(value) in SMALL_WHOLE and not _has_unit(after):
                 continue
             if not _verified(value, decimals, negative, before, after, amounts, percents, plain, wide):
-                if token not in unverified:
-                    unverified.append(token)
-    return {"numbers_found": found, "unverified": unverified, "passed": not unverified}
+                start = match.start() + len(raw) - len(raw.lstrip())
+                stop = start + len(token)
+                context = text[max(0, start - _CONTEXT) : stop + _CONTEXT]  # the words around it, for the note
+                flagged.append({"field": name, "text": token, "start": start, "end": stop, "context": context})
+    return found, flagged
+
+
+def check_report(report: Any, data: dict[str, Any], allowed: Iterable[float] = ()) -> dict[str, Any]:
+    """`check_numbers` plus `flagged` (field, number as printed, start and end in the text of the field of every
+    number that is not in the data) and `status`. `report` is a dict or an `AssessmentReport`."""
+    if hasattr(report, "model_dump"):
+        report = report.model_dump(mode="json")
+    found, flagged = _scan(report, data, allowed)
+    unverified = list(dict.fromkeys(item["text"] for item in flagged))
+    return {
+        "numbers_found": found,
+        "unverified": unverified,
+        "passed": not unverified,
+        "flagged": flagged,
+        "status": STATUS_UNVERIFIED if flagged else STATUS_OK,
+    }
+
+
+def check_numbers(report: Any, data: dict[str, Any], allowed: Iterable[float] = ()) -> dict[str, Any]:
+    """`{"numbers_found": n, "unverified": [numbers as printed], "passed": bool}` for a report and its input.
+    `allowed`: numbers of the settings the text may repeat (the worsening limit of the prompt, in %)."""
+    result = check_report(report, data, allowed)
+    return {key: result[key] for key in ("numbers_found", "unverified", "passed")}
 
 
 def _has_unit(after: str) -> bool:
@@ -256,4 +295,58 @@ def _verified(
     signs = _matches(plain, value, decimals)
     if signs is None and decimals == 0 and value >= 1000:  # an amount in full without its currency
         signs = _matches(amounts, value, decimals)
+        if signs is None:  # or in thousands of CZK, as the statements print it: 4 443 661 for 4 443 661 000 CZK
+            signs = _matches(amounts, value, decimals, 1e3)
     return signs is not None and _sign_ok(signs, negative, before, after, amount=False, wide=wide)
+
+
+# ------------------------------------------------------------------------------------------------ the retry
+
+MAX_NAMED = 10  # numbers named one by one in the note of the second request
+
+
+def retry_note(check: dict[str, Any]) -> str:
+    """The note that goes to the model with the second request: which numbers are not in the data."""
+    named = "; ".join(
+        f"{item['text']!r} (in {item['field']}: \"...{item['context']}...\")" for item in check["flagged"][:MAX_NAMED]
+    )
+    more = len(check["flagged"]) - MAX_NAMED
+    if more > 0:
+        named += f"; and {more} more"
+    return (
+        "Your previous answer contained numbers that are not in the input data: "
+        f"{named}. Write the report again. Use only numbers that appear in the input, as they are or rounded; "
+        "do not calculate new ones. Where the input has no figure, say it in words instead of giving a number."
+    )
+
+
+@dataclass
+class Attempts:
+    """What `run_with_retry` did: the report that stays, its check, and what happened on the way."""
+
+    run: Any  # the report that stays (a `ReportRun`)
+    check: dict[str, Any] | None  # its check (`check_report`); None when there was no report to check
+    first_try_ok: bool | None  # no number flagged in the first report; None when the first call failed
+    retried: bool
+    first_run: Any  # the first report, also when the second one stays
+    first_unverified: list[str] = field(default_factory=list)  # what the first report had wrong
+
+
+def run_with_retry(generate: Callable[[str | None], Any], check: Callable[[Any], dict[str, Any]]) -> Attempts:
+    """Write the report, check its numbers and, when some are flagged, write it once more with a note about them.
+
+    `generate(note)` returns a run with `.ok` and `.report` (`note` is None the first time); `check(run)` returns
+    the dict of `check_report`. The second report stays when it has no more flagged numbers than the first; a
+    second call that fails leaves the first report, flagged. There is never a third call."""
+    first = generate(None)
+    if not getattr(first, "ok", False) or first.report is None:
+        return Attempts(first, None, None, False, first)
+    first_check = check(first)
+    if not first_check["flagged"]:
+        return Attempts(first, first_check, True, False, first)
+    second = generate(retry_note(first_check))
+    if getattr(second, "ok", False) and second.report is not None:
+        second_check = check(second)
+        if len(second_check["flagged"]) <= len(first_check["flagged"]):
+            return Attempts(second, second_check, False, True, first, first_check["unverified"])
+    return Attempts(first, first_check, False, True, first, first_check["unverified"])

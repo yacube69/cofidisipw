@@ -2,6 +2,17 @@
 
 Log of project decisions. Newest first. Format: date, decision, reason.
 
+## 2026-11-28 — The number check writes the report once more, flags what is left and counts how often (CIPW-17)
+
+- **Decision:** when the report has a number that is in no field of the data, it is asked for once more, in English, before the translation. The input of the second call has a `correction_request` that names the numbers and the words around them. The report with fewer flagged numbers stays (the second one when they are equal); a second call that fails keeps the first report; there is never a third call. What is left is flagged: `number_check.status` is `contains_unverified_numbers`, and `flagged` has the field, the number, its place in the text and the words around it, for the app (CIPW-18).
+- **Why one retry:** a call costs money and a third one rarely helps; the analyst is better served by a report that says which numbers are not verified than by a silent second guess. The cost limit `llm.max_cost_usd` counts the retry: a second call that would take the report over it is not sent, and the first report stays, flagged.
+- **One check, not two:** the retry, the places, the status, the log event and the statistics are added to `src/report/numbercheck.py`. A first version as a separate module let through six wrong sentences the existing check catches (signs were not compared; one pool of numbers for amounts, percentages and the rest). `check_numbers` still returns `numbers_found`, `unverified` and `passed`, which the app and the tests read; `check_report` adds the rest.
+- **The record of the retry stays with the AI report:** `number_check` has `passed_first_try`, `retried`, `first_unverified` and `retry_kept`. A confirmed value keeps the AI report and the record (and `llm_usage` still counts both calls); a correction that replaces the report clears it. The warnings of the first report stay with the second, marked "first report:".
+- **An amount in thousands passes:** "Current assets are 4 443 661" is what the statement prints for 4 443 661 000 CZK. The sign still counts.
+- **With PR #113:** the loop of the check is `_scan`; the argument `wide` (the fall word before an earlier number) is passed there. The tests of both PRs run.
+- **Statistics for CIPW-19:** every AI report writes a `number_check` event to the run log; `scripts/number_check_stats.py` counts them (`docs/settings.md`). The share that passes on the first try has not been measured yet: it needs the model, so a run on the ground truth companies is open.
+- **Affected tasks:** CIPW-17, CIPW-18, CIPW-19.
+
 ## 2026-11-25 — Review of the lead on CIPW-46 (PR #113): four points and two advices
 
 - **A lone "€" is not a currency (`detect_currency`):** OCR reads the "č." of "Vyhlášky č. 500/2002 Sb." as "€.", so Czech statements were flagged as EUR (2 of 4 flagged files in a full run were wrong). "€" now counts like the codes, only after "v tis.", "v mil.", "in …" or in brackets. Test: "vyhlášky €. 500/2002 Sb." has no currency.

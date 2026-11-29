@@ -51,7 +51,7 @@ from src.ratios.engine import compute_ratios
 from src.report import generate
 from src.report.fallback import rule_based_report
 from src.report.inputs import assessment_input_from_result
-from src.report.numbercheck import check_numbers
+from src.report.numbercheck import check_report, run_with_retry
 from src.report.rating import rate
 from src.report.recommendation import recommend
 from src.result import Audit, PipelineOptions, Result, StageRun, StageStatus
@@ -371,23 +371,43 @@ def stage_report(result: Result, ctx: Context) -> StageStatus:
 
     language, report_settings = settings.report.language, settings.report
     data = assessment_input_from_result(result)
-    ask = generate.default_ask(settings)
     common = {"settings": settings, "recommendation_config": report_settings.recommendation}
-    run = generate.generate_report(
-        data,
-        file=result.file,
-        language="en",
-        worsening_pct=report_settings.worsening_pct,
-        rating_config=report_settings.rating,
-        ask=ask,
-        **common,
-    )
-    _use(result, run)
+    spent = 0.0  # what the report has cost so far: the cost cap is the one of the whole report, retry included
+
+    def write(note: str | None) -> generate.ReportRun:
+        nonlocal spent
+        ask = generate.default_ask(settings, spent=spent) if spent else generate.default_ask(settings)
+        made = generate.generate_report(
+            data,
+            file=result.file,
+            language="en",
+            worsening_pct=report_settings.worsening_pct,
+            rating_config=report_settings.rating,
+            ask=ask,
+            **({"feedback": note} if note else {}),
+            **common,
+        )
+        _use(result, made)
+        spent += made.cost_usd
+        return made
+
+    # CIPW-17: numbers that are not in the data: the report is written once more, with a note naming them
+    attempts = run_with_retry(write, lambda made: check_report(made.report, data, [report_settings.worsening_pct]))
+    run = attempts.run
+    kept_first = run is attempts.first_run
+    ctx.extra["number_attempts"] = {  # `stage_check_numbers` records it in `number_check` and warns
+        "first_try_ok": attempts.first_try_ok,
+        "retried": attempts.retried,
+        "first_unverified": attempts.first_unverified,
+        "kept": "first" if kept_first else "second",
+    }
+    if attempts.retried and not kept_first:  # what the first call said about itself is not lost with its report
+        run.warnings[:0] = [f"first report: {w}" for w in attempts.first_run.warnings]
     models = [run.model]
     if run.ok and language != "en":
         english = run
         translated = generate.translate_report(
-            english, data, language=language, ask=generate.default_ask(settings, spent=english.cost_usd), **common
+            english, data, language=language, ask=generate.default_ask(settings, spent=spent), **common
         )
         _use(result, translated)
         models.append(translated.model)
@@ -415,20 +435,42 @@ def stage_report(result: Result, ctx: Context) -> StageStatus:
 
 def stage_check_numbers(result: Result, ctx: Context) -> StageStatus:
     """CIPW-17: every number of the AI report must be in the data the model was given (src/report/numbercheck.py).
-    A rule-based report takes its numbers from the data itself."""
+    A rule-based report takes its numbers from the data itself. The report was written again once when the first
+    one had numbers that are not in the data (`stage_report`); what is still wrong is flagged here, with the place
+    of every number in its text for the app (CIPW-18), and `status` says "contains_unverified_numbers"."""
+    before = result.number_check  # the check of the report shown so far: None in a first run, set after a recompute
     result.number_check = None  # never the check of another report: after a correction the report may be a new one
     if ctx.options.skip_report or result.report is None:
         return "skipped"
     if result.report.get("source") == "rules":
         ctx.notes["check_numbers"] = "rule-based report: its numbers are the data's own"
         return "skipped"
-    result.number_check = check_numbers(
-        result.report, assessment_input_from_result(result), allowed=[ctx.settings.report.worsening_pct]
-    )
-    unverified = result.number_check["unverified"]
+    check = check_report(result.report, assessment_input_from_result(result), [ctx.settings.report.worsening_pct])
+    attempts = ctx.extra.get("number_attempts")
+    if attempts is None and before:  # a recompute makes no model call: an AI report that stays keeps its retry record
+        attempts = {
+            "first_try_ok": before.get("passed_first_try"),
+            "retried": before.get("retried"),
+            "first_unverified": before.get("first_unverified"),
+            "kept": before.get("retry_kept"),
+        }
+    attempts = attempts or {}
+    check["passed_first_try"] = attempts.get("first_try_ok")
+    check["retried"] = bool(attempts.get("retried"))
+    check["first_unverified"] = attempts.get("first_unverified") or []
+    check["retry_kept"] = attempts.get("kept") if check["retried"] else None  # "first" or "second"
+    result.number_check = check
+    if check["retried"]:  # a "check_numbers: " warning: `recompute` removes it and this stage writes it again
+        first_kept = check["retry_kept"] == "first"
+        shown = "the first is shown, the second was no better" if first_kept else "the second is shown"
+        result.warnings.append(
+            f"check_numbers: not in the data ({', '.join(check['first_unverified'])}); "
+            f"the report was written again once, {shown}"
+        )
+    unverified = check["unverified"]
     if unverified:
         result.warnings.append(f"check_numbers: not in the data: {', '.join(unverified)}")
-    ctx.notes["check_numbers"] = f"{result.number_check['numbers_found']} numbers, {len(unverified)} not in the data"
+    ctx.notes["check_numbers"] = f"{check['numbers_found']} numbers, {len(unverified)} not in the data"
     return "ok"
 
 
@@ -574,6 +616,16 @@ def run_pipeline(pdf_path: str | Path, options: PipelineOptions | None = None, u
             log.event("stage", **run.model_dump())
 
     result.audit.finished_at = datetime.now().astimezone()
+    if (check := result.number_check) is not None:  # the statistics of CIPW-19: scripts/number_check_stats.py
+        log.event(
+            "number_check",
+            file=pdf_path.name,
+            numbers_found=check["numbers_found"],
+            flagged_count=len(check["flagged"]),
+            passed_first_try=check.get("passed_first_try"),
+            retried=check.get("retried"),
+            final_status=check["status"],
+        )
     checks = result.validation.checks if result.validation else []
     log.event(
         "run_end",

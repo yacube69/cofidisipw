@@ -38,7 +38,7 @@ Where a value comes from, highest first:
 | `llm.url` | `https://api.mistral.ai/v1` | Mistral's API, or the `/v1` address of a Mistral model on an own server (which may need no key) |
 | `llm.timeout`, `llm.max_retries` | 120 s, 4 | per answer; retries when the service is busy (429, 503) |
 | `llm.price_in_per_mtok`, `llm.price_out_per_mtok` | 0, 0 | USD per million tokens for `Result.llm_usage.cost_usd`; 0 = not counted |
-| `llm.max_cost_usd` | 0.50 | upper limit for one AI report, its translation included (CIPW-16) |
+| `llm.max_cost_usd` | 0.50 | upper limit for one AI report, its retry (CIPW-17) and translation included (CIPW-16) |
 | `llm.api_key` | – | `MISTRAL_API_KEY` only; a key in `config/fides.yaml` is refused |
 | `report.*` | `cs`, 20 %, partial rating on | language (`cs`, `en`) of the PDF labels and the AI report, risk threshold, rating rules and the recommendation per rating of the AI report (CIPW-16, `docs/assessment.md`); `primary`, `accent`, `logo`: Cofidis' colours and logo of the PDF (CIPW-43, `docs/report.md`) |
 | `input.max_pages`, `input.max_mb` | 400, 100 | the longest PDF the page locator searches (longer: enter the pages) and the largest file the command line reads; the app uses `api.max_upload_mb` instead |
@@ -65,8 +65,11 @@ Every pipeline run writes `outputs/logs/<time>_<file>_<run id>.jsonl` (switch of
 ```json
 {"ts": "2026-10-21T20:57:44.786+02:00", "run_id": "6e0904db82e9", "event": "run_start", "file": "…", "options": {…}, "audit": {…}}
 {"ts": "…", "run_id": "6e0904db82e9", "event": "stage", "stage": "read", "status": "ok", "seconds": 0.013, "note": null}
+{"ts": "…", "run_id": "6e0904db82e9", "event": "number_check", "file": "…", "numbers_found": 31, "flagged_count": 0, "passed_first_try": true, "retried": false, "final_status": "ok"}
 {"ts": "…", "run_id": "6e0904db82e9", "event": "run_end", "seconds": 0.37, "failed": false, "pages": {…}, "values": 47, "checks_failed": 0, "errors": [], "warnings": [], "model": null}
 ```
+
+The `number_check` event (CIPW-17) is written for every AI report, not for a rule-based one. `python scripts/number_check_stats.py [log folder]` counts them: how many reports passed the number check on the first try, how many were written again, how many still have numbers that are not in the data (CIPW-19).
 
 Read it with `src.runlog.read_log(path)` or `pandas.read_json(path, lines=True)`. In Docker, `docker compose` mounts `outputs/`, so the logs stay on the host. Tests write their logs to the temp folder.
 
