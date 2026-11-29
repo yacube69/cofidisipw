@@ -127,6 +127,20 @@ def test_sign_words_after_the_number_count_too():
         assert len(check_numbers(_report(text), data)["unverified"]) == 1, text
 
 
+def test_a_fall_word_before_the_previous_number_still_counts():
+    """Found with the real model (CIPW-46): "assets fell by 0.7 % and revenue by 6.8 %" has one verb for both."""
+    data = {**_with_a_fall_of_13_7(), "key_figures": {**_with_a_fall_of_13_7()["key_figures"],
+            "total_assets": {"current": 1.0, "prior": 1.007, "change_pct": -0.7}}}
+    for text in (
+        "Total assets fell by 0.7 % and revenue by 13.7 %.",
+        "Celková aktiva se snížila o 0,7 % a tržby o 13,7 % proti předchozímu roku.",
+    ):
+        assert check_numbers(_report(text), data)["unverified"] == [], text
+    # no fall word anywhere in the 40 characters: still wrong
+    text = "Assets are 0.7 % of the total and revenue 13.7 % of the prior year."
+    assert check_numbers(_report(text), data)["unverified"] == ["0.7", "13.7"]
+
+
 def test_the_words_after_the_number_stop_at_the_end_of_the_clause():
     data = _with_a_fall_of_13_7()
     assert len(check_numbers(_report("Revenue was 13.7 %, costs were lower."), data)["unverified"]) == 1

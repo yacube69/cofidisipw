@@ -99,7 +99,8 @@ def test_analyse_reads_the_pages_the_user_entered(tmp_path):
 
 def test_analyse_rejects_a_file_that_is_not_a_pdf():
     response = client.post("/api/analyse", files={"file": ("notes.pdf", b"hello", "application/pdf")})
-    assert response.status_code == 415 and response.json()["detail"] == "That is not a PDF file"
+    assert response.status_code == 415
+    assert response.json()["detail"].startswith("This is not a PDF file, it looks like a text file")
 
 
 def test_company_by_ico():

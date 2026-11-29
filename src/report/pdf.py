@@ -22,6 +22,7 @@ from pathlib import Path
 import pymupdf
 
 from src.line_items import load_dictionary
+from src.report.texts import localize
 from src.result import Result
 from src.settings import ROOT, Settings, get_settings
 
@@ -76,6 +77,9 @@ LABELS = {
         "check": "ověřit",
         "industry_note": "Obor: průměr odvětví podle MPO ({period}, čtvrtletní údaje), jen pro orientaci.",
         "data_quality": "Kvalita dat",
+        "currency_note": (
+            "Výkazy jsou v {currency}, ne v českých korunách: všechny částky jsou v {currency}, bez přepočtu."
+        ),
         "checks": "Účetní kontroly: {passed} z {total} prošlo.",
         "review": "Hodnot k ověření: {n}.",
         "corrections": "Ručně ověřeno v aplikaci – potvrzeno: {confirmed}, opraveno: {corrected}.",
@@ -152,6 +156,9 @@ LABELS = {
         "check": "check",
         "industry_note": "Industry: sector average by MPO ({period}, quarterly data), for orientation only.",
         "data_quality": "Data quality",
+        "currency_note": (
+            "The statements are in {currency}, not Czech crowns: amounts are in {currency}, not converted."
+        ),
         "checks": "Accounting checks: {passed} of {total} passed.",
         "review": "Values to review: {n}.",
         "corrections": "Checked by hand in the app: confirmed {confirmed}, corrected {corrected}.",
@@ -450,7 +457,8 @@ def _data_quality(result: Result, t: dict, s: Settings) -> str:
         for v in item.values()
     )
     pages = result.pages or {}
-    lines = [
+    currency = result.statements.metadata.currency or "CZK"
+    lines = ([t["currency_note"].format(currency=currency)] if currency != "CZK" else []) + [
         t["checks"].format(passed=sum(c.passed for c in errors), total=len(errors)),
         t["review"].format(n=review),
         t["pages"].format(bs=_pages(pages.get("balance_sheet")), is_=_pages(pages.get("income_statement"))),
@@ -500,7 +508,7 @@ def _pages(pages: list[int] | None) -> str:
 def report_html(result: Result, settings: Settings | None = None) -> str:
     """The body of the report as HTML for PyMuPDF's Story."""
     s = settings or get_settings()
-    t = LABELS[s.report.language]
+    t = localize(LABELS[s.report.language], result.statements.metadata.currency)
     return (
         f'<div style="font-family:sans-serif;font-size:9.5pt;color:{INK};line-height:1.35">'
         + _header(result, t, s)

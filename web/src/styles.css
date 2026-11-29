@@ -249,6 +249,8 @@ table.statements tr[aria-selected="true"] { background: var(--accent-tint); }
 .new-analysis { width: min(680px, 100%); margin: 0 auto; padding: 36px 28px; display: grid; gap: 20px; }
 .new-analysis h1 { font-size: 28px; }
 .new-analysis .panel { display: grid; gap: 20px; }
+.retry { display: grid; gap: 10px; }
+.retry .field { gap: 12px; }
 
 /* ---------- case file ---------- */
 .case { width: min(1400px, 100%); margin: 0 auto; padding: 32px 28px 20px; display: grid; gap: 24px; }

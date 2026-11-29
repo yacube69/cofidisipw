@@ -7,6 +7,7 @@ prompt; this module writes the rest. An unknown language falls back to English.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 LANGUAGES = ("en", "cs")
@@ -306,6 +307,24 @@ _TEXTS = {"en": EN, "cs": CS}
 def texts(language: str) -> dict[str, Any]:
     """The dictionary of a language ('en' for any language without one)."""
     return _TEXTS.get(language.lower()[:2], EN)
+
+
+_CZK_WORD = re.compile(r"\b(?:Kč|CZK)\b")
+
+
+def localize(table: Any, currency: str | None) -> Any:
+    """The texts with the currency of the statements instead of "Kč"/"CZK" (CIPW-46: statements in EUR are not shown
+    as crowns). Czech crowns, or no currency: the table itself."""
+    if not currency or currency.upper() == "CZK":
+        return table
+    code = currency.upper()
+    if isinstance(table, str):
+        return _CZK_WORD.sub(code, table)
+    if isinstance(table, dict):
+        return {k: localize(v, code) for k, v in table.items()}
+    if isinstance(table, list):
+        return [localize(v, code) for v in table]
+    return table
 
 
 def has_texts(language: str) -> bool:

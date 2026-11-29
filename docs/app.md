@@ -37,6 +37,8 @@ The app follows the questions of the analyst, not the steps of the pipeline: whi
 
 **Can I rely on it?** counts the values: read without doubt, verified by hand, to verify. With values to verify the result is *Provisional*; otherwise it is *Verified by the checks* or *Verified by hand*. Notes on what was read (pages, a format Fides does not read, unit, date) stay in view under the header; notes from the checks and the re-read are folded when there are more than two.
 
+**When no statements are found (CIPW-46):** under the error the case file has two fields for the pages of the balance sheet and the income statement, and reads the same file again with them. Only for this error, not for a viewer, and while the browser still holds the file; after a reload it links to *Add statements*. The app knows the error by its text (`web/src/lib/errors.ts`); `tests/test_web_contract.py` keeps it equal to the pipeline's.
+
 **Colours and type:** one typeface, IBM Plex Sans, with tabular figures for numbers; IBM Plex Mono only for printed text. One accent, navy, for everything that can be clicked. **Red only for what failed and needs a person:** a failed check, a value to verify, an error. A weak ratio, a distress zone or a high risk rating is a finding about the company, not a failure, so it has weight and words, not red. The brand red and yellow stay in the logo; a pale yellow marks what is weak or provisional. The terms of the statement are Czech, the rest of the app English.
 
 A value is **To verify** when the parser flagged it, OCR confidence is below 75 or it breaks an accounting identity; **Check** when OCR confidence is 75–90; **Verified** when a person checked it in the app; otherwise **Confident**. Steps that are still stubs show a "Mock data" banner.
@@ -73,7 +75,7 @@ A wrong correction is put right by correcting the value again; the audit keeps b
 | `GET /api/samples` | saved samples (open without OCR), each with its file and summary |
 | `GET /api/dictionary` | line items: key, code, Czech label, English name |
 | `GET /api/company/{ico}` | the company in ARES (name, legal form, address, CZ-NACE, size; `docs/ares.md`), 404 with the reason when unknown |
-| `POST /api/analyse` | PDF (form field `file`, optional `scope` = individual / consolidated, `balance_sheet_pages` and `income_statement_pages` such as `75-76`, which replace the page locator) → result view |
+| `POST /api/analyse` | PDF (a file that cannot be opened is refused with 415 or 422 and a message, see `docs/pipeline.md`, "Files that cannot be read"; form field `file`, optional `scope` = individual / consolidated, `balance_sheet_pages` and `income_statement_pages` such as `75-76`, which replace the page locator) → result view |
 | `GET /api/results/{id}` | result view: `Result` without `page_words`, plus `id`, `page_sizes` (PDF points), `stubbed_stages` and `limits` (the limits of the ratios and the zones of the models, for the charts) |
 | `GET /api/results/{id}/pages/{page}` | page image (JPEG, 144 dpi) |
 | `GET /api/results/{id}/export` | full `Result` JSON as a download |
@@ -102,7 +104,7 @@ A wrong correction is put right by correcting the value again; the audit keeps b
 | `web/src/types.ts` | TypeScript types of the result view (keep in sync with `src/result.py` and `src/schema.py`) |
 | `src/summary.py`, `src/review_desk.py` | the summary of a result for the list; the tasks of the Verify screen and the trial of amounts |
 | `web/src/lib/` | API calls, addresses (`route.ts`), Czech number formatting, value confidence, the sentences and charts of the case file (`evidence.ts`); unit tests in `lib.test.ts` |
-| `web/src/components/` | one component per screen: `Portfolio`, `NewAnalysis`, `CaseFile` (with `Charts`, `Gauge`), `ReviewDesk`, `Workbench`; `PageSource` is the crop of the page |
+| `web/src/components/` | one component per screen: `Portfolio`, `NewAnalysis`, `CaseFile` (with `Charts`, `Gauge`, `RetryWithPages`), `ReviewDesk`, `Workbench`; `PageSource` is the crop of the page |
 | `web/src/styles.css` | brand tokens from `docs/brand/fides.html`, light and dark mode |
 | `web/src/App.test.tsx` | renders every screen from the saved sample and works with it |
 

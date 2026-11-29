@@ -82,7 +82,7 @@ the accounting checks. The recommendation is indicative; the decision stays with
 until Cofidis names its own criteria; changing it needs no new model call (the recommendation is added to saved answers).
 It is `AssessmentReport.recommendation` (optional, filled by the code, not asked of the model).
 
-**Languages (10 Nov): written once, then translated.** The report is written in English (prompt `assessment_v8.md`);
+**Languages (10 Nov): written once, then translated.** The report is written in English (prompt `assessment_v9.md`);
 another language (`report.language` or `--language cs`) is the **translation of that English report**
 (`prompts/translation_v4.md`, `generate.translate_report`), so every language says the same. Writing each language
 from scratch was tried on Skyport and gave different risks in English and Czech. The code checks the translation: the
@@ -104,7 +104,7 @@ answers already saved cost no call. It is the report page laid out for reading (
 colour for each risk rating, tables with a dark header, header and page number); text, numbers, tables, rating and
 recommendation are those of the page, and the review checklist is left out. Needs `python-docx` (in `requirements.txt`).
 
-## Prompt (`prompts/assessment_v8.md`, v1 to v7 kept)
+## Prompt (`prompts/assessment_v9.md`, v1 to v8 kept)
 
 System prompt for the LLM: experienced credit analyst, only numbers from the input, exact values with their year,
 no speculation, nothing built on flagged values, no industry comparison without benchmarks, rating copied from the
@@ -138,6 +138,8 @@ checked against the worsening threshold; a rating that is `null` is explained on
 v8 (14 Nov, after the review of PR #109) changes the way of asking, not the text rules: the answer is one JSON object
 (the model is reached through `src.llm.ask_json`, which asks for JSON, instead of a tool call), `bankruptcy` is a list
 with every model of `bankruptcy.MODELS`, and every ratio carries its traffic light. The translation prompt is v4.
+v9 (26 Nov, CIPW-46) adds one rule: `company.amounts_in` names the currency of all amounts; when it is not CZK the model
+writes that currency instead of CZK/Kč and says in the data quality note that the statements are not in Czech crowns.
 To compare versions:
 `python scripts/generate_reports.py <file> --prompt assessment_v2.md`.
 

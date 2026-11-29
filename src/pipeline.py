@@ -27,18 +27,21 @@ import time
 import traceback
 import uuid
 from collections.abc import Callable
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from pathlib import Path
 
 import pymupdf
+import pytesseract
 
 from src.extraction.locate import locate_one_set
-from src.extraction.numbers import detect_format, detect_unit
+from src.extraction.numbers import detect_currency, detect_format, detect_unit
 from src.extraction.parallel import pmap
 from src.extraction.parser import parse_statements
 from src.extraction.reading import read_page
 from src.extraction.reread import reread
+from src.inputcheck import InputRejected, open_pdf
 from src.integrations.ares import lookup, name_differs
 from src.line_items import load_dictionary
 from src.ratios.bankruptcy import compute_bankruptcy
@@ -67,8 +70,33 @@ NOT_READ = {
 }
 
 
+NO_STATEMENTS = "no balance sheet or income statement found"  # the web app tells this message by its start
+NO_TESSERACT = (
+    "Tesseract (the OCR program) was not found, so scanned pages cannot be read. Install Tesseract with the Czech "
+    "language data, or set tesseract.cmd (TESSERACT_CMD); a PDF with a text layer needs no OCR"
+)
+NO_CZECH = (
+    "Tesseract has no data for the language '{lang}' ({lang}.traineddata), so scanned pages cannot be read. Install "
+    "the Czech language data, or set tesseract.tessdata_prefix (TESSDATA_PREFIX)"
+)
+
+
 class StageFailed(Exception):
     """An expected failure of a stage (no pages found, no text read): reported without a traceback."""
+
+
+@contextmanager
+def _ocr_errors(settings: Settings):
+    """A Tesseract that is missing or has no Czech data is said as it is, not as a traceback from the library."""
+    try:
+        yield
+    except pytesseract.TesseractNotFoundError as exc:
+        raise StageFailed(NO_TESSERACT) from exc
+    except pytesseract.TesseractError as exc:
+        text = str(exc).lower()
+        if "traineddata" in text or "failed loading language" in text or "error opening data file" in text:
+            raise StageFailed(NO_CZECH.format(lang=settings.ocr.lang)) from exc
+        raise
 
 
 @dataclass
@@ -94,6 +122,7 @@ def stage_locate(result: Result, ctx: Context) -> StageStatus:
 
     Group annual reports hold an individual and a consolidated set of statements: only one set is read (the
     `scope` option, individual by default), so their numbers are never mixed."""
+    skipped = False  # pages without a text layer that were left unread because Tesseract is missing
     if ctx.options.pages:
         n = ctx.doc.page_count
         outside = sorted({p for pages in ctx.options.pages.values() for p in pages if not 1 <= p <= n})
@@ -102,7 +131,9 @@ def stage_locate(result: Result, ctx: Context) -> StageStatus:
         result.pages = ctx.options.pages
     else:
         report: dict = {}
-        result.pages, result.consolidation, other = locate_one_set(ctx.doc, ctx.options.scope, report)
+        with _ocr_errors(ctx.settings):
+            result.pages, result.consolidation, other = locate_one_set(ctx.doc, ctx.options.scope, report)
+        skipped = bool(report.get("tesseract_missing"))
         ctx.notes["locate"] = f"{report.get('locator', '')} locator"
         if result.consolidation != ctx.options.scope and result.consolidation is not None:
             result.warnings.append(
@@ -113,7 +144,12 @@ def stage_locate(result: Result, ctx: Context) -> StageStatus:
             rest = "consolidated" if result.consolidation == "individual" else "individual"
             result.warnings.append(f"locate: the PDF also has {rest} statements (pages {pages}), not read")
     if not any(result.pages.values()):
-        raise StageFailed("no balance sheet or income statement found; pass the pages manually")
+        if skipped:  # the scans could not be read, so nothing was found: entering page numbers cannot help
+            raise StageFailed(NO_TESSERACT)
+        raise StageFailed(
+            f"{NO_STATEMENTS}. The PDF may not hold financial statements, or it is a scan too poor to read. If you "
+            "know where they are, enter the page numbers of the statements by hand"
+        )
     if not ctx.options.pages and not result.pages.get("balance_sheet"):
         result.warnings.append("locate: no balance sheet found; enter its pages if the PDF has one")
     if not ctx.options.pages and not result.pages.get("income_statement"):
@@ -131,7 +167,10 @@ def stage_read(result: Result, ctx: Context) -> StageStatus:
         config = replace(config, dpi=ctx.options.ocr_dpi)
     pages = sorted({p for pages in result.pages.values() for p in pages})
     # pages side by side (CIPW-50): OCR of a scan takes ~15 s a page
-    result.page_words = pmap(lambda p: read_page(ctx.doc, p, ctx.options.read_mode, config, ctx.pdf_path.name), pages)
+    with _ocr_errors(ctx.settings):
+        result.page_words = pmap(
+            lambda p: read_page(ctx.doc, p, ctx.options.read_mode, config, ctx.pdf_path.name), pages
+        )
     empty = [pw.page for pw in result.page_words if not pw.words]
     if empty:
         hint = " (read mode 'text' on a scan? use --mode auto or ocr)" if ctx.options.read_mode == "text" else ""
@@ -149,6 +188,13 @@ def stage_parse(result: Result, ctx: Context) -> StageStatus:
     parts = ctx.pdf_path.stem.split("_")  # ICO_year_type.pdf
     if meta.ico is None and parts[0].isdigit() and len(parts[0]) == 8:
         meta.ico = parts[0]
+    currency = detect_currency("\n".join(pw.text for pw in result.page_words))
+    if currency:
+        meta.currency = currency  # the report names it instead of "Kč" (inputs, fallback, PDF)
+        result.warnings.append(
+            f"parse: the statements seem to be in {currency}, not Czech crowns: the amounts are shown as CZK but are "
+            f"in {currency} (ratios are not affected); do not compare them with Czech companies in CZK"
+        )
     if detect_unit("\n".join(pw.text for pw in result.page_words)) is None:
         result.warnings.append("parse: unit not printed on the statement pages, assumed tis. Kč")
     if meta.period_end is None and len(parts) > 1 and re.fullmatch(r"(19|20)\d{2}", parts[1]):
@@ -534,6 +580,18 @@ def recompute(result: Result, settings: Settings | None = None, keep_report: boo
     return result
 
 
+def _rejected(result: Result, message: str, log: RunLog) -> Result:
+    """The result of a file that could not be opened: the first stage says why, the others are skipped."""
+    result.errors.append(f"locate: {message}")
+    result.stages = [StageRun(stage="locate", status="error", seconds=0.0, note=message)] + [
+        StageRun(stage=name, status="skipped", seconds=0.0, note="needs locate") for name, _ in STAGES[1:]
+    ]
+    result.audit.finished_at = datetime.now().astimezone()
+    log.event("run_end", seconds=0.0, failed=True, pages={}, values=0, checks_failed=0, errors=[message],
+              warnings=[], model=None)  # fmt: skip
+    return result
+
+
 def run_pipeline(pdf_path: str | Path, options: PipelineOptions | None = None, user: str | None = None) -> Result:
     pdf_path = Path(pdf_path)
     options = options or PipelineOptions()
@@ -546,7 +604,11 @@ def run_pipeline(pdf_path: str | Path, options: PipelineOptions | None = None, u
     log.event("run_start", file=pdf_path.name, options=options.model_dump(mode="json"),
               audit=result.audit.model_dump(mode="json", exclude={"corrections"}))  # fmt: skip
     unavailable: set[str] = set()  # stages that failed or were skipped because an input was missing
-    with pymupdf.open(pdf_path) as doc:
+    try:
+        doc = open_pdf(pdf_path, settings, pages_given=bool(options.pages))
+    except InputRejected as exc:  # not a PDF, damaged, password, too long: a failed result with the reason
+        return _rejected(result, str(exc), log)
+    with doc:
         ctx = Context(pdf_path=pdf_path, options=options, doc=doc, settings=settings)
         for name, stage in STAGES:
             run = _run_stage(name, stage, result, ctx, unavailable)

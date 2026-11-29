@@ -168,6 +168,62 @@ describe("List of statements", () => {
   });
 });
 
+describe("A file whose statements were not found (CIPW-46)", () => {
+  const nothing = (error = "locate: no balance sheet or income statement found; pass the pages manually") => ({
+    ...sampleView(), id: "nothing-found", sample: false, file: "annual-report.pdf", display_name: null, errors: [error],
+  });
+  const read = async (view: unknown) => {
+    let sent = 0;
+    const calls = serve((url) => (url === "/api/analyse" ? (sent++ === 0 ? view : sampleView()) : undefined));
+    window.location.hash = "#/new";
+    render(<App />);
+    await screen.findByRole("heading", { level: 1, name: "Add statements" });
+    const pdf = new File(["%PDF-1.7"], "annual-report.pdf", { type: "application/pdf" });
+    fireEvent.change(document.querySelector('input[type="file"]') as HTMLInputElement, { target: { files: [pdf] } });
+    fireEvent.click(screen.getByRole("button", { name: "Consolidated" }));
+    fireEvent.click(screen.getByRole("button", { name: "Read the statement" }));
+    await screen.findByRole("alert");
+    return () => calls.filter((c) => c.url === "/api/analyse").map((c) => c.body as FormData);
+  };
+
+  it("offers to enter the pages and reads the same file again with them", async () => {
+    const sent = await read(nothing());
+    const panel = await screen.findByRole("region", { name: "Enter the pages by hand" });
+    const again = within(panel).getByRole("button", { name: "Read again with these pages" }) as HTMLButtonElement;
+    expect(again.disabled).toBe(true); // nothing entered yet
+    const [balanceSheet, incomeStatement] = within(panel).getAllByRole("textbox");
+    fireEvent.change(balanceSheet, { target: { value: "12 a 13" } });
+    expect(within(panel).getByText("Page numbers or ranges, e.g. 75-76")).toBeTruthy();
+    fireEvent.submit(panel.querySelector("form")!);
+    expect(sent()).toHaveLength(1); // not sent
+
+    fireEvent.change(balanceSheet, { target: { value: "12-13" } });
+    fireEvent.change(incomeStatement, { target: { value: "14" } });
+    fireEvent.click(again);
+    expect(await screen.findByRole("heading", { level: 1, name: "Mondi Štětí a.s." })).toBeTruthy();
+    expect(sent()).toHaveLength(2);
+    const form = sent()[1];
+    expect([form.get("balance_sheet_pages"), form.get("income_statement_pages"), form.get("scope")]).toEqual(["12-13", "14", "consolidated"]);
+    expect((form.get("file") as File).name).toBe("annual-report.pdf"); // the same file
+    expect(screen.queryByRole("region", { name: "Enter the pages by hand" })).toBeNull();
+  });
+
+  it("does not offer the pages for another error", async () => {
+    await read(nothing("read: no text on pages [3]"));
+    expect(screen.getByText("read: no text on pages [3]")).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Enter the pages by hand" })).toBeNull();
+  });
+
+  it("sends back to the upload when the file is no longer in the browser", async () => {
+    serve((url) => (url === "/api/results/nothing-found" ? nothing() : undefined));
+    window.location.hash = "#/r/nothing-found";
+    render(<App />);
+    const panel = await screen.findByRole("region", { name: "Enter the pages by hand" });
+    expect(within(panel).queryByRole("textbox")).toBeNull();
+    expect(within(panel).getByRole("link", { name: "add it again" }).getAttribute("href")).toBe("#/new");
+  });
+});
+
 describe("Case file", () => {
   it("says the risk, whether the numbers can be relied on, and why", async () => {
     await openCase();

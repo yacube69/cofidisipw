@@ -44,7 +44,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from src.report.models import INPUT_VERSION, RatingValue
 from src.report.tables import _local, _round, amount
-from src.report.texts import texts
+from src.report.texts import localize, texts
 
 RULES_VERSION = "proposal-2"
 SWITCHABLE = ("R1", "R2", "R3", "R5", "R9")
@@ -149,7 +149,7 @@ def rate(data: dict[str, Any], config: RatingConfig | None = None, language: str
             "build it again (src.report.inputs)"
         )
     config = config or RatingConfig()
-    t = texts(language)
+    t = localize(texts(language), (data.get("company") or {}).get("amounts_in"))
     why = t["reasoning"]
 
     def on(rule: str) -> bool:

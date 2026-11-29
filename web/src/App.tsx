@@ -7,6 +7,7 @@ import { SignIn } from "./components/SignIn";
 import { TopBar } from "./components/TopBar";
 import { Workbench } from "./components/Workbench";
 import { api, SIGNED_OUT, type Amount } from "./lib/api";
+import { noStatements } from "./lib/errors";
 import { caseOf, href, parseRoute, statementOf, verifyOf, type Route } from "./lib/route";
 import { valueRows, type ValueRow } from "./lib/values";
 import type { AuthState, LineDef, ResultView, Sample, StatementPages, StoredResult } from "./types";
@@ -37,6 +38,8 @@ export default function App() {
   const [error, setError] = useState("");
   const abort = useRef<AbortController | null>(null);
   const reading = useRef<string | null>(null);
+  // files of this session whose statements were not found, by result: they can be read again with the pages (CIPW-46)
+  const notFound = useRef(new Map<string, { file: File; scope: Scope }>());
 
   // CIPW-62: who is signed in; with local accounts nothing loads before sign-in
   const signedIn = auth !== null && (auth.mode === "none" || auth.user !== null);
@@ -126,6 +129,7 @@ export default function App() {
       .analyse(next.file, next.scope, next.pages, abort.current.signal)
       .then((r) => {
         setUploads((list) => list.filter((u) => u.file !== next.file));
+        if (noStatements(r)) notFound.current.set(r.id, { file: next.file, scope: next.scope });
         loadList();
         if (alone) {
           setResult(r);
@@ -167,6 +171,7 @@ export default function App() {
     api.logout().then(setAuth).catch(() => setAuth((a) => (a ? { ...a, user: null } : a)));
     setResult(null);
     setStored([]);
+    notFound.current.clear();
     go({ page: "home" });
   };
 
@@ -208,6 +213,7 @@ export default function App() {
   const user = auth.mode === "local" ? auth.user : null;
   const shown = route.page === "result" && result?.id === route.id ? result : null;
   const company = shown?.display_name ?? shown?.statements.metadata.company_name ?? shown?.file ?? "";
+  const again = shown ? notFound.current.get(shown.id) : undefined;
   const banner = error ? <div className="banner error" role="alert">{error}</div> : null;
 
   if (shown && route.page === "result" && route.view === "verify") {
@@ -253,6 +259,7 @@ export default function App() {
           dictionary={dictionary}
           canVerify={canAnalyse}
           onDelete={shown.sample === false && deletable(shown.owner) ? () => remove(shown.id, shown.file) : undefined}
+          onRetry={again ? (pages) => add([again.file], again.scope, pages) : undefined}
         />
       )}
       {shown && route.page === "result" && route.view === "statement" && (
