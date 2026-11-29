@@ -96,9 +96,6 @@ The same scan is read a little differently by another version of Tesseract. **Co
 
 How it got there (the same ground truth, each time in the image, the last column on a developer's computer with Tesseract 5.4.0 for Windows):
 
-docker compose build
-docker compose run --rm fides python scripts/measure_cipw19.py
-
 | | Tesseract 5.5.0, parser before | 5.5.0, parser now | **5.5.4, parser now** | developer's computer before |
 | --- | --- | --- | --- | --- |
 | values correct | 95.1 % | 95.7 % | **96.2 %** | 96.1 % |
@@ -167,6 +164,14 @@ The cache of read pages (`outputs/cache/pagewords`) belongs to the versions that
 3. Compare with the table above. Merge when it is not worse, and write the numbers here and in `docs/decisions.md`.
 
 Fixed versions get no security updates by themselves: check the base image and the packages at the latest before each release (`docs/production.md`).
+
+The measurements of CIPW-19 (values found, the checks before and after the re-read, OCR confidence, times, split by
+scan and digital and by full and abbreviated) come from the same image:
+
+```bash
+docker compose build
+docker compose run --rm fides python scripts/measure_cipw19.py
+```
 
 ## Batch run on all statements (`scripts/run_reading.py`)
 
