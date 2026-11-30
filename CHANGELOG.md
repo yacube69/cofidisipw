@@ -4,6 +4,10 @@ What changed for the people who use Fides, one section per version. The version 
 
 ## Unreleased
 
+### The app
+
+- **A healthy sample for the demo:** Farmet a.s. 2023, a digital statement with low risk, both bankruptcy models in the safe zone, every accounting check holding and nothing to verify. Next to Mondi Štětí 2025 (high risk), the demo shows both ends (CIPW-49).
+
 ### Analysis
 
 - **A translated report always has the numbers of the English one** (CIPW-67). A translation that changes a number is refused, and the English report is shown with the reason. The examples of the translation prompt (v5) no longer have figures a model could copy. This fixes the known issue of 1.0.0.

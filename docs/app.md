@@ -101,6 +101,8 @@ A wrong correction is put right by correcting the value again; the audit keeps b
 
 `data/fixtures/result_*.json` with page images in `data/fixtures/pages/`, made with `python scripts/make_sample_result.py <pdf>` and registered in `SAMPLES` in `src/api.py`. The images let a sample open in the Docker image, which ships without `data/raw/*.pdf`.
 
+The demo pair: Mondi Štětí 2025 (high risk, values to verify, a shaded scan) and Farmet a.s. 2023 (low risk, every check holds, digital).
+
 ## Code
 
 | Path | |

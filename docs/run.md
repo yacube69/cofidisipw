@@ -180,7 +180,7 @@ What a shared server in Cofidis' network needs beyond section A; the questions f
 
 ## Using the app
 
-- **Statements** is the first screen: every stored statement and five samples, with the rating, the bankruptcy models and what waits for verification. A sample opens at once, without OCR. Search by company, IČO or file; the logo brings you back here.
+- **Statements** is the first screen: every stored statement and six samples, with the rating, the bankruptcy models and what waits for verification. A sample opens at once, without OCR. Search by company, IČO or file; the logo brings you back here.
 - **Analyse PDFs:** drop one or more on the list, or click *Add statements* to choose *Individual* or *Consolidated* statements and the pages. The files are read one after another; you can work with the others meanwhile.
   - A digital PDF takes seconds.
   - A scan is read by OCR: about half a minute on a 6-core computer, up to 4 minutes for a long annual report.

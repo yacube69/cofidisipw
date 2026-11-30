@@ -84,6 +84,8 @@ PRIVATE = {"Cache-Control": "private, max-age=3600"}  # page images: the browser
 # id -> (label, saved Result). Make a sample with `python scripts/make_sample_result.py <pdf>`.
 SAMPLES = {
     "mondi-2025": ("Mondi Štětí a.s. · 2025 · shaded scan", FIXTURES / "result_26161516_2025.json"),
+    # the healthy company of the demo (CIPW-49): low risk, every check holds, nothing to verify
+    "farmet-2023": ("Farmet a.s. · 2023 · digital", FIXTURES / "result_46504931_2023.json"),
     "ceska-posta-2024": ("Česká pošta, s.p. · 2024 · scan", FIXTURES / "result_47114983_2024.json"),
     "albatros-2024": ("Albatros Media a.s. · annual report", FIXTURES / "result_28377141_2024.json"),
     "iveco-2025": ("Iveco Czech Republic, a. s. · 2025 · digital", FIXTURES / "result_48171131_2025.json"),
