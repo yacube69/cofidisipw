@@ -202,10 +202,6 @@ def analyze_page(text: str, fuzzy: bool) -> tuple[dict[str, int], dict[str, bool
     return scores, titles
 
 
-def score_page(text: str, fuzzy: bool) -> dict[str, int]:
-    return analyze_page(text, fuzzy)[0]
-
-
 def is_stop_page(text: str, fuzzy: bool) -> bool:
     norm = _norm(text)
     head = norm[:HEAD_CHARS]

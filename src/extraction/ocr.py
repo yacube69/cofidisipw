@@ -73,7 +73,6 @@ class OcrConfig:
 
 
 DEFAULT = OcrConfig()  # the code default; the pipeline reads `settings.ocr` (config/fides.yaml) instead
-QUICK = OcrConfig(dpi=150, psm=3, deskew=False, binarize="none", remove_lines=False)  # page locator (CIPW-6)
 
 
 def render(page: pymupdf.Page, dpi: int) -> np.ndarray:

@@ -106,9 +106,3 @@ export function valueRows(result: ResultView, dictionary: LineDef[]): ValueRow[]
   }
   return rows;
 }
-
-export function countBy<T extends string>(items: T[]): Record<T, number> {
-  const out = {} as Record<T, number>;
-  for (const item of items) out[item] = (out[item] ?? 0) + 1;
-  return out;
-}

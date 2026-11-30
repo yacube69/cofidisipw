@@ -10,8 +10,6 @@ from __future__ import annotations
 import re
 from typing import Any
 
-LANGUAGES = ("en", "cs")
-
 EN: dict[str, Any] = {
     "no_company": "Unknown company",
     "period_ending": "period ending",
@@ -325,10 +323,6 @@ def localize(table: Any, currency: str | None) -> Any:
     if isinstance(table, list):
         return [localize(v, code) for v in table]
     return table
-
-
-def has_texts(language: str) -> bool:
-    return language.lower()[:2] in _TEXTS
 
 
 def period_date(language: str, iso: str) -> str:

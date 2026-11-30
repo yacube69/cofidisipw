@@ -28,7 +28,6 @@ TONES = {  # text colour, light background
     "high": ("C62828", "FDECEA"),
     None: (GRAY, "EEF1F4"),
 }
-PAGE_WIDTH_CM = 17.0  # A4 with 2 cm margins
 COLUMN_WIDTHS = {  # share of the page width by number of columns, then right-aligned columns
     3: ([1.6, 11.4, 4.0], set()),
     4: ([8.5, 3.0, 3.0, 2.5], {1, 2, 3}),
