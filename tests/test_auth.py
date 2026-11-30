@@ -108,6 +108,14 @@ def test_roles(local, tmp_path):
     assert viewer.get("/api/results/mondi-2025/report.pdf").status_code == 200
     correction = {"key": "total_assets", "period": "current", "value": 29_457_798_000}
     assert viewer.post("/api/results/mondi-2025/corrections", json=correction).status_code == 403
+    # CIPW-43: a viewer exports, but only an analyst opens a saved analysis (it adds a result)
+    assert viewer.get("/api/results/mondi-2025/export.xlsx").status_code == 200
+    saved = viewer.get("/api/results/mondi-2025/export.zip")
+    assert saved.status_code == 200
+    archive = {"file": ("mondi.zip", saved.content, "application/zip")}
+    assert viewer.post("/api/results/import", files=archive).status_code == 403
+    imported = analyst.post("/api/results/import", files=archive).json()
+    assert imported["owner"] == analyst_name
 
     pdf = make_digital_pdf(tmp_path / "12345679_2025_statement.pdf")
     with pdf.open("rb") as f:

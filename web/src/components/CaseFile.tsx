@@ -1,4 +1,4 @@
-import { Bot, Download, FileText, Info, Table2, Trash2 } from "lucide-react";
+import { Archive, Bot, Download, FileSpreadsheet, FileText, Info, Table2, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../lib/api";
 import { amountOf, claims, modelName, verdict, type Claim } from "../lib/evidence";
@@ -73,7 +73,11 @@ export function CaseFile({ result, rows, dictionary, canVerify, onDelete, onRetr
           {toVerify > 0 && canVerify && <a className="btn primary" href={href(verifyOf(result.id))}>Verify {toVerify} {toVerify === 1 ? "value" : "values"}</a>}
           <a className="btn" href={href(statementOf(result.id))}><Table2 aria-hidden="true" />Statement</a>
           <a className="btn" href={api.reportUrl(result.id)} download><FileText aria-hidden="true" />Export PDF</a>
+          <a className="btn" href={api.excelUrl(result.id)} download><FileSpreadsheet aria-hidden="true" />Export Excel</a>
           <a className="btn" href={api.exportUrl(result.id)} download><Download aria-hidden="true" />Export JSON</a>
+          <a className="btn" href={api.archiveUrl(result.id)} download title="The result with its PDF, to open again in Fides without reading it again">
+            <Archive aria-hidden="true" />Save analysis
+          </a>
           <About result={result} />
           {onDelete && <button type="button" className="btn ghost" onClick={onDelete}><Trash2 aria-hidden="true" />Delete</button>}
         </div>

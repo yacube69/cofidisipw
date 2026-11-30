@@ -3,9 +3,9 @@
     python scripts/check_e2e.py <view.json> <base_url>
 
 CI uploads a statement to the running container (`POST /api/analyse`) and passes the answer here. The check fails
-when a stage failed, nothing was read, the assessment is missing, or the PDF report and the JSON export of the result
-cannot be downloaded from the same container. It prints one line per statement for the log. Standard library only,
-as it runs on the CI machine outside the image.
+when a stage failed, nothing was read, the assessment is missing, or the PDF report, the JSON export, the Excel file
+or the saved analysis (CIPW-43) cannot be downloaded from the same container. It prints one line per statement for
+the log. Standard library only, as it runs on the CI machine outside the image.
 """
 
 from __future__ import annotations
@@ -32,7 +32,9 @@ def main(argv: list[str]) -> int:
     if not report.get("summary"):
         problems.append("no assessment")
     for url, expected in ((f"{base}/api/results/{view['id']}/report.pdf", b"%PDF"),
-                          (f"{base}/api/results/{view['id']}/export", b"{")):  # fmt: skip
+                          (f"{base}/api/results/{view['id']}/export", b"{"),
+                          (f"{base}/api/results/{view['id']}/export.xlsx", b"PK"),  # CIPW-43
+                          (f"{base}/api/results/{view['id']}/export.zip", b"PK")):  # fmt: skip
         with urllib.request.urlopen(url, timeout=60) as response:
             if not response.read(8).startswith(expected):
                 problems.append(f"{url} is not what it should be")

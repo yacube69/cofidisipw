@@ -2,6 +2,14 @@
 
 Log of project decisions. Newest first. Format: date, decision, reason.
 
+## 2026-11-30 — A saved analysis holds the PDF, not page images (CIPW-43)
+
+- **Decision:** *Save analysis* is a ZIP with `result.json` and the PDF the result was read from. Opening it stores both like an uploaded file (`STORE.save`): in the list, with its page images, its corrections and delete, after a restart too.
+- **Why not page images (the first version in PR #114):** images of every page of a 391-page annual report make a ZIP larger than the upload limit, so the app could not open its own export. The images were also written into `data/fixtures/pages/` by the file name of the PDF: read-only in `docker compose`, and two companies uploaded as `statement.pdf` would have shared them.
+- **Limits:** only `result.json` (64 MB) and `statement.pdf` (the upload limit) are read, whatever size the ZIP says they have, so a ZIP cannot unpack to more; the PDF must have the pages of its result. A note in the warnings says the result was opened again, so it is not taken for a new reading.
+- **Built on:** the Excel export and the first ZIP of berank10 (PR #114); `openpyxl` 3.1.5 is in `requirements.txt` and `requirements.lock`.
+- **Affected tasks:** CIPW-43, CIPW-18.
+
 ## 2026-11-28 — The number check writes the report once more, flags what is left and counts how often (CIPW-17)
 
 - **Decision:** when the report has a number that is in no field of the data, it is asked for once more, in English, before the translation. The input of the second call has a `correction_request` that names the numbers and the words around them. The report with fewer flagged numbers stays (the second one when they are equal); a second call that fails keeps the first report; there is never a third call. What is left is flagged: `number_check.status` is `contains_unverified_numbers`, and `flagged` has the field, the number, its place in the text and the words around it, for the app (CIPW-18).

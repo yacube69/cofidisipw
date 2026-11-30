@@ -191,7 +191,7 @@ What a shared server in Cofidis' network needs beyond section A; the questions f
 - **Statement** shows every line of both years, its box on the page, its checks and what uses it.
 - **The assessment** is written by fixed rules whenever no AI model is connected, and a note says so (`docs/report.md`). No API key is needed.
 - A *Mock data* banner marks a step that is not built yet and shows mock data.
-- **Results are kept** in `outputs/fides.db` and survive a restart. On the case file, *Export PDF* downloads the report in Cofidis' layout and *Export JSON* the full result.
+- **Results are kept** in `outputs/fides.db` and survive a restart. On the case file, *Export PDF* downloads the report in Cofidis' layout, *Export Excel* the data, ratios and checks, and *Export JSON* the full result. *Save analysis* downloads a ZIP with the result and its PDF; *Open saved analysis* on the list opens it again on another computer, without reading it again.
 
 More about the screens and the API: [app.md](app.md). All settings: [settings.md](settings.md).
 

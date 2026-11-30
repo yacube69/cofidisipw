@@ -7,6 +7,8 @@ What changed for the people who use Fides, one section per version. The version 
 ### The app
 
 - **When no statements are found,** their pages can be entered right on the case file, and the same file is read again (CIPW-46).
+- **Export to Excel** (CIPW-43): *Export Excel* on the case file gives `ICO_year_fides.xlsx` with the sheets *Data* (every value with its page, code, OCR confidence, review flag and correction), *Ratios* (formula, flags, traffic lights, change) and *Checks*. Also on the command line: `python scripts/export_excel.py <result.json>`.
+- **Saved analyses** (CIPW-43): *Save analysis* downloads a ZIP with the result, its corrections and its PDF; *Open saved analysis* on the list opens it again, on any computer with Fides, without reading it again.
 
 ## 0.9.0 — 2026-11-24
 

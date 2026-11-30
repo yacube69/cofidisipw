@@ -1,5 +1,5 @@
-import { Search, Upload, X } from "lucide-react";
-import { useMemo, useState, type DragEvent } from "react";
+import { FolderOpen, Search, Upload, X } from "lucide-react";
+import { useMemo, useRef, useState, type DragEvent } from "react";
 import { modelName } from "../lib/evidence";
 import { formatDate, formatNumber } from "../lib/format";
 import { caseOf, href, verifyOf } from "../lib/route";
@@ -31,6 +31,8 @@ interface Props {
   canAnalyse: boolean;
   canDelete: (entry: Entry) => boolean;
   onFiles: (files: File[]) => void;
+  /** Open a saved analysis (CIPW-43). */
+  onOpenSaved: (file: File) => void;
   onCancel: (file: string) => void;
   onDelete: (entry: Entry) => void;
 }
@@ -45,11 +47,12 @@ export function RatingTag({ rating }: { rating: Rating | null | undefined }) {
   return <span className={`rating-tag ${rating ?? "none"}`}>{rating ? RATING[rating] : "No rating"}</span>;
 }
 
-export function Portfolio({ entries, jobs, canAnalyse, canDelete, onFiles, onCancel, onDelete }: Props) {
+export function Portfolio({ entries, jobs, canAnalyse, canDelete, onFiles, onOpenSaved, onCancel, onDelete }: Props) {
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState<string | null>(null);
   const [drag, setDrag] = useState(false);
+  const saved = useRef<HTMLInputElement>(null);
 
   const counts: Record<Filter, number> = {
     all: entries.length,
@@ -95,7 +98,18 @@ export function Portfolio({ entries, jobs, canAnalyse, canDelete, onFiles, onCan
             <span className="sr-only">Search</span>
             <input type="search" placeholder="Company, IČO or file" value={query} onChange={(e) => setQuery(e.target.value)} />
           </label>
-          {canAnalyse && <a className="btn primary" href={href({ page: "new" })}><Upload aria-hidden="true" />Add statements</a>}
+          {canAnalyse && (
+            <>
+              <button type="button" className="btn" onClick={() => saved.current?.click()}><FolderOpen aria-hidden="true" />Open saved analysis</button>
+              <input ref={saved} type="file" accept=".zip,application/zip" hidden aria-label="Saved analysis (ZIP)"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) onOpenSaved(file);
+                  e.target.value = "";
+                }} />
+              <a className="btn primary" href={href({ page: "new" })}><Upload aria-hidden="true" />Add statements</a>
+            </>
+          )}
         </div>
         <div className="filters" role="group" aria-label="Filter">
           {([["all", "All"], ["verify", "To verify"], ["ready", "Ready"], ["high", "High risk"]] as const).map(([key, label]) => (
@@ -170,7 +184,7 @@ export function Portfolio({ entries, jobs, canAnalyse, canDelete, onFiles, onCan
         </div>
         {canAnalyse && (
           <p className="drop-hint">
-            <strong>Drop PDFs here.</strong> Whole annual reports are fine: Fides finds the statements in them. Several files are read one after another.
+            <strong>Drop PDFs here.</strong> Whole annual reports are fine: Fides finds the statements in them. Several files are read one after another; a saved analysis (ZIP) opens without being read again.
           </p>
         )}
       </section>

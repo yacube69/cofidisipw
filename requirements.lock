@@ -11,6 +11,7 @@ charset-normalizer==3.5.3
 click==8.5.1
 cryptography==50.0.2
 docstring-parser==0.18.0
+et-xmlfile==2.0.0
 fastapi==0.165.0
 flatbuffers==25.12.19
 h11==0.16.0
@@ -26,6 +27,7 @@ networkx==3.7
 numpy==2.5.5
 onnxruntime==1.32.0
 opencv-python-headless==5.1.0.95
+openpyxl==3.1.5
 opentelemetry-api==1.45.2
 packaging==26.4
 pandas==3.1.1

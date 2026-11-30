@@ -19,6 +19,9 @@ Endpoints (all under /api; with `auth.mode: local` every one but health and auth
     GET  /results/{id}/pages/{page}    page image (JPEG rendered from the PDF, or the one saved with a sample)
     GET  /results/{id}/export          full Result JSON as a download
     GET  /results/{id}/report.pdf      the PDF report in Cofidis' layout (CIPW-43); rule-based text without an AI model
+    GET  /results/{id}/export.xlsx     the Excel export: data, ratios, checks (CIPW-43)
+    GET  /results/{id}/export.zip      the saved analysis: the result and its PDF (CIPW-43)
+    POST /results/import               open a saved analysis again: stored like an uploaded file, nothing read again
     POST /results/{id}/corrections     confirm or correct one value by hand (CIPW-42) -> everything after reading again
     POST /results/{id}/corrections/batch  the same for several values of one check (CIPW-65)
     GET  /results/{id}/review          what is left to verify: failed checks and doubted values (CIPW-65)
@@ -57,10 +60,10 @@ from src.integrations.ares import lookup
 from src.line_items import load_dictionary
 from src.pipeline import run_pipeline
 from src.ratios.benchmarks import LIMITS, limits
+from src.report.archive import ArchiveError, archive_filename, build_archive, read_archive
+from src.report.excel import excel_filename, render_excel
 from src.report.fallback import rule_based_report
 from src.report.pdf import render_report, report_filename
-from src.report.excel import excel_filename, render_excel
-from src.report.archive import archive_filename, build_analysis_archive, parse_analysis_archive
 from src.result import PipelineOptions, Result
 from src.review_desk import tasks, trial
 from src.schema import Period
@@ -414,6 +417,7 @@ def report_pdf(result_id: str, user: Viewer) -> Response:
 
 @app.get("/api/results/{result_id}/export.xlsx")
 def export_xlsx(result_id: str, user: Viewer) -> Response:
+    """The Excel export (CIPW-43, `src/report/excel.py`): the sheets Data, Ratios and Checks."""
     result = _get(result_id, user).result
     return Response(
         render_excel(result),
@@ -424,40 +428,46 @@ def export_xlsx(result_id: str, user: Viewer) -> Response:
 
 @app.get("/api/results/{result_id}/export.zip")
 def export_archive(result_id: str, user: Viewer) -> Response:
+    """The saved analysis (CIPW-43, `src/report/archive.py`): the result with its corrections, and its PDF."""
     stored = _get(result_id, user)
-    archive_bytes = build_analysis_archive(stored.result, stored.pdf, zoom=ZOOM)
     return Response(
-        archive_bytes,
+        build_archive(stored.result, stored.pdf),
         media_type="application/zip",
         headers={"Content-Disposition": f'attachment; filename="{archive_filename(stored.result)}"'},
     )
 
 
+MAX_ARCHIVE = MAX_UPLOAD + 16 * 2**20  # the PDF of an upload, and the result next to it (compressed)
+
+
 @app.post("/api/results/import")
 def import_archive(
     user: Analyst,
-    file: Annotated[UploadFile, File(description="Saved analysis ZIP bundle (result.json + page images)")],
+    file: Annotated[UploadFile, File(description="A saved analysis: the ZIP of `GET /api/results/{id}/export.zip`")],
 ) -> dict:
-    raw_bytes = file.file.read(MAX_UPLOAD + 1)
-    if len(raw_bytes) > MAX_UPLOAD:
-        raise HTTPException(413, f"The file is larger than {MAX_UPLOAD // 2**20} MB")
+    """Open a saved analysis again: the result and its PDF are stored like an uploaded file under a new id, with
+    their corrections; OCR and the language model do not run. The imported result names its file in a note."""
+    data = file.file.read(MAX_ARCHIVE + 1)
+    if len(data) > MAX_ARCHIVE:
+        raise HTTPException(413, f"The file is larger than {MAX_ARCHIVE // 2**20} MB")
     try:
-        result, page_images = parse_analysis_archive(raw_bytes)
-    except Exception as exc:
-        raise HTTPException(422, f"Invalid analysis archive: {exc}") from exc
-
-    pages_dir = FIXTURES / "pages"
-    pages_dir.mkdir(parents=True, exist_ok=True)
-    stem = Path(result.file).stem or "analysis"
-    for page_num, img_bytes in page_images.items():
-        target = pages_dir / f"{stem}_p{page_num}.jpg"
-        if not target.exists():
-            target.write_bytes(img_bytes)
-
+        result, pdf = read_archive(data, MAX_UPLOAD)
+        if pdf is not None:
+            with pymupdf.open(stream=pdf, filetype="pdf") as doc:
+                pages = doc.page_count
+            if any(p > pages for ps in result.pages.values() for p in ps):
+                raise ArchiveError("The PDF in the ZIP does not belong to its result: it has fewer pages.")
+    except ArchiveError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except Exception as exc:  # a PDF in the ZIP that pymupdf cannot open
+        raise HTTPException(422, "The PDF in the ZIP is damaged; save the analysis again.") from exc
+    name = Path(file.filename or "analysis.zip").name
+    result.warnings.append(f"import: opened again from the saved analysis {name}; nothing was read again")
     result_id = uuid.uuid4().hex[:12]
-    stored = Stored(result, pdf=None, owner=user.name)
+    stored = Stored(result, pdf, owner=user.name)
     _remember(result_id, stored)
     return _view(result_id, stored)
+
 
 class CorrectionIn(BaseModel):
     key: str = Field(description="Line item key, e.g. 'current_assets'.")

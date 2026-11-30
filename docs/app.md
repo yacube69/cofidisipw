@@ -35,6 +35,8 @@ The app follows the questions of the analyst, not the steps of the pipeline: whi
 
 **The sentences of the case file are written by fixed rules** (`web/src/lib/evidence.ts`) from the numbers of the statement, never by a model. A sentence that stands on an amount waiting for verification says so. The rating comes from the rules of `src/report/rating.py`, the text of the assessment from the AI report or the same rules (`docs/report.md`). The way to the profit is not drawn when its lines do not add up: a misread line would make the chart lie.
 
+**Excel and saved analyses (CIPW-43):** the case file has *Export Excel* next to *Export PDF* and *Export JSON*, and *Save analysis*: a ZIP with the result, its corrections and its PDF. *Open saved analysis* on the list of statements (or dropping the ZIP on it) stores it again like an uploaded file, so it can be verified, corrected and deleted as before; nothing is read again. A saved sample has no PDF in the Docker image; its pages come from the images of the sample.
+
 **Can I rely on it?** counts the values: read without doubt, verified by hand, to verify. With values to verify the result is *Provisional*; otherwise it is *Verified by the checks* or *Verified by hand*. Notes on what was read (pages, a format Fides does not read, unit, date) stay in view under the header; notes from the checks and the re-read are folded when there are more than two.
 
 **When no statements are found (CIPW-46):** under the error the case file has two fields for the pages of the balance sheet and the income statement, and reads the same file again with them. Only for this error, not for a viewer, and while the browser still holds the file; after a reload it links to *Add statements*. The app knows the error by its text (`web/src/lib/errors.ts`); `tests/test_web_contract.py` keeps it equal to the pipeline's.
@@ -80,6 +82,9 @@ A wrong correction is put right by correcting the value again; the audit keeps b
 | `GET /api/results/{id}/pages/{page}` | page image (JPEG, 144 dpi) |
 | `GET /api/results/{id}/export` | full `Result` JSON as a download |
 | `GET /api/results/{id}/report.pdf` | the PDF report (`docs/report.md`) |
+| `GET /api/results/{id}/export.xlsx` | the Excel export `ICO_year_fides.xlsx`: sheets *Data*, *Ratios*, *Checks* (CIPW-43, `docs/report.md`) |
+| `GET /api/results/{id}/export.zip` | the saved analysis `ICO_year_fides.zip`: `result.json` with its corrections and the PDF it was read from (`src/report/archive.py`) |
+| `POST /api/results/import` | a saved analysis (form field `file`) → result view under a new id, stored like an uploaded file; OCR and the model do not run, a note says it was opened again. 422 with the reason for a file that is not one; an analyst or admin |
 | `GET /api/results` | the stored results, newest first: id, file, company, IČO, owner, time (CIPW-60) and the summary of the list: rating, models, values to verify, failed checks (`src/summary.py`) |
 | `DELETE /api/results/{id}` | deletes a stored result with its PDF and corrections: its owner or an admin |
 | `GET /api/auth/me`, `POST /api/auth/login`, `POST /api/auth/logout` | sign-in mode and user; sign in with `{name, password}` (a session cookie), sign out (CIPW-62, `docs/users.md`) |
@@ -102,6 +107,7 @@ A wrong correction is put right by correcting the value again; the audit keeps b
 | --- | --- |
 | `src/api.py` | FastAPI app; also serves `web/dist` when it exists |
 | `web/src/types.ts` | TypeScript types of the result view (keep in sync with `src/result.py` and `src/schema.py`) |
+| `src/report/excel.py`, `src/report/archive.py` | the Excel export and the saved analysis (CIPW-43) |
 | `src/summary.py`, `src/review_desk.py` | the summary of a result for the list; the tasks of the Verify screen and the trial of amounts |
 | `web/src/lib/` | API calls, addresses (`route.ts`), Czech number formatting, value confidence, the sentences and charts of the case file (`evidence.ts`); unit tests in `lib.test.ts` |
 | `web/src/components/` | one component per screen: `Portfolio`, `NewAnalysis`, `CaseFile` (with `Charts`, `Gauge`, `RetryWithPages`), `ReviewDesk`, `Workbench`; `PageSource` is the crop of the page |

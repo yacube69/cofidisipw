@@ -25,6 +25,7 @@ interface Upload {
 
 const NO_PAGES: StatementPages = { balanceSheet: "", incomeStatement: "" };
 const isPdf = (f: File) => f.name.toLowerCase().endsWith(".pdf");
+const isZip = (f: File) => f.name.toLowerCase().endsWith(".zip"); // a saved analysis (CIPW-43)
 
 export default function App() {
   const [auth, setAuth] = useState<AuthState | null>(null);
@@ -153,9 +154,23 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, [anyReading]);
 
+  // CIPW-43: a saved analysis is stored again as it was; nothing is read
+  const openSaved = (file: File) => {
+    setError("");
+    api.importArchive(file)
+      .then((r) => {
+        loadList();
+        setResult(r);
+        go(caseOf(r.id));
+      })
+      .catch((e: Error) => setError(`${file.name}: ${e.message}`));
+  };
+
   const add = (files: File[], scope: Scope = "individual", pages: StatementPages = NO_PAGES) => {
     const pdfs = files.filter(isPdf);
-    if (pdfs.length < files.length) setError(files.length === 1 ? "Choose a PDF file" : "Only PDF files were added");
+    const zips = files.filter(isZip);
+    if (pdfs.length + zips.length < files.length) setError(files.length === 1 ? "Choose a PDF file" : "Only PDF files were added");
+    zips.forEach(openSaved);
     setUploads((list) => [
       ...list.filter((u) => u.state !== "failed"),
       ...pdfs.map((file) => ({ file, scope, pages, state: "waiting" as const, started: 0 })),
@@ -244,6 +259,7 @@ export default function App() {
           canAnalyse={canAnalyse}
           canDelete={(e) => !e.sample && deletable(e.owner)}
           onFiles={(files) => add(files)}
+          onOpenSaved={openSaved}
           onCancel={cancel}
           onDelete={(e) => remove(e.id, e.file)}
         />

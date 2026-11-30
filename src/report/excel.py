@@ -1,9 +1,17 @@
-"""Excel workbook export for a Fides analysis result (openpyxl)."""
+"""The Excel export of a result (CIPW-43): what Fides read, the ratios and the checks, as three sheets.
+
+    Data     every value of both statements and all periods: line, code, labels, amount, printed text, page, source,
+             OCR confidence, line match, review flag and the correction by hand
+    Ratios   value, formula, flag and traffic light of both years and the change
+    Checks   every accounting check with what it expected and what was read
+
+The file is `ICO_year_fides.xlsx` (`src/report/archive.export_stem`). Amounts are in the currency of the statements
+(`statements.metadata.currency`, CZK unless they are printed in another one) and never converted.
+"""
 
 from __future__ import annotations
 
 import io
-import re
 from typing import Any
 
 from openpyxl import Workbook
@@ -11,6 +19,7 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
 from src.line_items import load_dictionary
+from src.report.archive import export_stem
 from src.result import Result
 from src.schema import LineItem, Period, Value
 
@@ -32,23 +41,9 @@ FAIL_FILL = PatternFill(start_color="FCE8E6", end_color="FCE8E6", fill_type="sol
 WARN_FILL = PatternFill(start_color="FEF7E0", end_color="FEF7E0", fill_type="solid")
 
 
-def _clean_part(raw: str | None, fallback: str) -> str:
-    if not raw:
-        return fallback
-    cleaned = re.sub(r"[^A-Za-z0-9_-]+", "", raw.strip())
-    return cleaned or fallback
-
-
 def excel_filename(result: Result) -> str:
-    """Return filename in format ICO_year_fides.xlsx."""
-    meta = result.statements.metadata
-    ico = _clean_part(meta.ico or (result.company.ico if result.company else None), "unknown_ico")
-    if meta.period_end is not None:
-        year = str(meta.period_end.year)
-    else:
-        match = re.search(r"(20\d{2}|19\d{2})", result.file)
-        year = match.group(1) if match else "unknown_year"
-    return f"{ico}_{year}_fides.xlsx"
+    """`ICO_year_fides.xlsx`."""
+    return f"{export_stem(result)}.xlsx"
 
 
 def _style_header(ws, headers: list[str]) -> None:
@@ -96,7 +91,7 @@ def _populate_data_sheet(ws, result: Result) -> None:
         "Label (CZ)",
         "Label (EN)",
         "Period",
-        "Value (CZK)",
+        f"Value ({result.statements.metadata.currency or 'CZK'})",
         "Raw Text",
         "Page",
         "Source",
@@ -191,8 +186,11 @@ def _populate_ratios_sheet(ws, result: Result) -> None:
         "Prior Flag",
         "Prior Reason",
         "YoY Change",
+        "Traffic Light",
+        "Traffic Light (Prior)",
     ]
     _style_header(ws, headers)
+    lights = (result.benchmarks or {}).get("ratios") or {}
 
     if result.ratios is None:
         _autofit_columns(ws)
@@ -213,6 +211,8 @@ def _populate_ratios_sheet(ws, result: Result) -> None:
                 ratio.prior.flag,
                 ratio.prior.reason,
                 ratio.change,
+                (lights.get(ratio.key) or {}).get("light"),
+                (lights.get(ratio.key) or {}).get("prior_light"),
             ]
         )
         r_idx = ws.max_row

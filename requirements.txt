@@ -15,6 +15,9 @@ pydantic-settings>=2.4  # src/settings.py (CIPW-45)
 # LLM provider SDK (AI report CIPW-16, vision baseline CIPW-8)
 anthropic>=1.11.0
 
+# Excel export (src/report/excel.py, CIPW-43)
+openpyxl>=3.1
+
 # API for the web app (web/, CIPW-41)
 fastapi>=0.146.0
 uvicorn>=0.54.0

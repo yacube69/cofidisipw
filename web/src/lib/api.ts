@@ -64,7 +64,15 @@ export const api = {
   /** The checks with other amounts; nothing is saved. */
   trial: (id: string, values: Amount[]) =>
     post(`/api/results/${encodeURIComponent(id)}/trial`, { values }).then((r) => json<CheckResult[]>(r)),
+  /** Open a saved analysis again (CIPW-43): stored like an uploaded file, nothing is read again. */
+  importArchive: (file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return fetch("/api/results/import", { method: "POST", body: form }).then((r) => json<ResultView>(r));
+  },
   pageUrl: (id: string, page: number) => `/api/results/${encodeURIComponent(id)}/pages/${page}`,
   exportUrl: (id: string) => `/api/results/${encodeURIComponent(id)}/export`,
   reportUrl: (id: string) => `/api/results/${encodeURIComponent(id)}/report.pdf`,
+  excelUrl: (id: string) => `/api/results/${encodeURIComponent(id)}/export.xlsx`,
+  archiveUrl: (id: string) => `/api/results/${encodeURIComponent(id)}/export.zip`,
 };

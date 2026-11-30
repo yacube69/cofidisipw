@@ -168,6 +168,39 @@ describe("List of statements", () => {
   });
 });
 
+describe("A saved analysis (CIPW-43)", () => {
+  it("opens a saved analysis from the list, and a dropped ZIP too, without reading it again", async () => {
+    const calls = serve((url) => (url === "/api/results/import" ? { ...sampleView(), id: "opened-again", sample: false } : undefined));
+    render(<App />);
+    await screen.findByRole("heading", { level: 1, name: "Statements" });
+    fireEvent.click(screen.getByRole("button", { name: /Open saved analysis/ }));
+    const saved = new File(["PK"], "26161516_2025_fides.zip", { type: "application/zip" });
+    fireEvent.change(screen.getByLabelText("Saved analysis (ZIP)"), { target: { files: [saved] } });
+    expect(await screen.findByRole("heading", { level: 1, name: "Mondi Štětí a.s." })).toBeTruthy();
+    expect(window.location.hash).toBe("#/r/opened-again");
+    const sent = calls.find((c) => c.url === "/api/results/import")!;
+    expect(sent.method).toBe("POST");
+    expect(((sent.body as FormData).get("file") as File).name).toBe("26161516_2025_fides.zip");
+    expect(calls.some((c) => c.url === "/api/analyse")).toBe(false); // nothing is read again
+  });
+
+  it("says why a file is not a saved analysis", async () => {
+    serve((url) => (url === "/api/results/import" ? ok({ detail: "This is not a saved analysis of Fides (not a ZIP file)." }, 422) : undefined));
+    render(<App />);
+    await screen.findByRole("heading", { level: 1, name: "Statements" });
+    const wrong = new File(["hello"], "notes.zip", { type: "application/zip" });
+    fireEvent.change(screen.getByLabelText("Saved analysis (ZIP)"), { target: { files: [wrong] } });
+    expect(await screen.findByText("notes.zip: This is not a saved analysis of Fides (not a ZIP file).")).toBeTruthy();
+  });
+
+  it("does not offer it to a viewer", async () => {
+    serve((url) => (url === "/api/auth/me" ? { mode: "local", user: { name: "jnovak", role: "viewer" } } : undefined));
+    render(<App />);
+    await screen.findByRole("heading", { level: 1, name: "Statements" });
+    expect(screen.queryByRole("button", { name: /Open saved analysis/ })).toBeNull();
+  });
+});
+
 describe("A file whose statements were not found (CIPW-46)", () => {
   const nothing = (error = "locate: no balance sheet or income statement found; pass the pages manually") => ({
     ...sampleView(), id: "nothing-found", sample: false, file: "annual-report.pdf", display_name: null, errors: [error],
@@ -264,6 +297,9 @@ describe("Case file", () => {
     expect(screen.getByText(/Rule-based assessment: no AI model is connected/)).toBeTruthy();
     expect(document.querySelector('[lang="cs"] .assessment-summary')).not.toBeNull();
     expect(screen.getByRole("link", { name: /Export PDF/ }).getAttribute("href")).toBe("/api/results/mondi-2025/report.pdf");
+    // CIPW-43: the Excel file and the saved analysis
+    expect(screen.getByRole("link", { name: /Export Excel/ }).getAttribute("href")).toBe("/api/results/mondi-2025/export.xlsx");
+    expect(screen.getByRole("link", { name: /Save analysis/ }).getAttribute("href")).toBe("/api/results/mondi-2025/export.zip");
   });
 
   it("shows the probability of a model that gives one", async () => {

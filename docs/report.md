@@ -36,6 +36,20 @@ python scripts/render_report.py <result.json> --refresh   # a result saved by an
 
 *Export PDF* in the header of a result downloads `fides_{IČO}_{year}.pdf` from `GET /api/results/{id}/report.pdf` (CIPW-54). The labels follow `report.language`. A result without an assessment (analysed with `skip_report`) gets the rule-based one, so the PDF always has its text.
 
+## Excel and the saved analysis (CIPW-43)
+
+*Export Excel* downloads `ICO_year_fides.xlsx` from `GET /api/results/{id}/export.xlsx` (`src/report/excel.py`, openpyxl):
+
+| Sheet | One row per | Columns |
+| --- | --- | --- |
+| *Data* | value of both statements and every period (gross, adjustment, current, prior) | statement, line key, code, row, Czech and English label, period, amount in the currency of the statements (in full, not converted), printed text, page, source, OCR confidence, line match, review flag, who confirmed it, and the correction by hand (from, to, by whom, why) |
+| *Ratios* | ratio | group, name, formula, unit, value, flag and its reason for both years, the change, the traffic light of both years |
+| *Checks* | accounting check | name, period, passed, severity, relation, expected, read, difference, the lines, the message |
+
+On the command line: `python scripts/export_excel.py <result.json> [--out folder]` (`outputs/exports/` by default), for a result the pipeline wrote.
+
+*Save analysis* downloads `ICO_year_fides.zip` (`src/report/archive.py`): `result.json` (the full result with its corrections and the words of the pages) and `statement.pdf`, the PDF it was read from. *Open saved analysis* stores both again like an uploaded file (`POST /api/results/import`), so nothing is read again and the PDF shows its pages. Only these two entries are read, each up to a limit (the upload limit for the PDF, 64 MB for the result), so a ZIP cannot unpack to more than that; a PDF that does not have the pages of its result is refused.
+
 ## Without an AI model: the rule-based assessment
 
 Until the LLM report of CIPW-16 is built, and whenever no AI model is connected (offline mode, no API key), `src/report/fallback.py` builds the assessment from the numbers by fixed rules (CIPW-55). It has the same fields as the AI report and `source: "rules"`. The risk rating and its reasoning are not decided there: they come from `rate()` of `src/report/rating.py`, the one module that rates (rules R1 to R9, `docs/assessment.md`).
