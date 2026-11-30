@@ -2,13 +2,44 @@
 
 What changed for the people who use Fides, one section per version. The version is set in `pyproject.toml` (the web app's `web/package.json` must match, `tests/test_api.py` checks it). A tag `vX.Y.Z` publishes a GitHub release with the section of that version and the Docker image `ghcr.io/yacube69/cofidisipw:X.Y.Z` (`docs/run.md`).
 
-## Unreleased
+## 1.0.0 — 2026-11-30
 
 ### The app
 
+- **Export to Excel** (CIPW-43): *Export Excel* on the case file gives `ICO_year_fides.xlsx` with three sheets.
+  - *Data*: every value with its page, code, OCR confidence, review flag and correction.
+  - *Ratios*: formula, flags, traffic lights and the change.
+  - *Checks*: the accounting checks.
+  - Also on the command line: `python scripts/export_excel.py <result.json>`.
+- **Saved analyses** (CIPW-43): *Save analysis* downloads a ZIP with the result, its corrections and its PDF. *Open saved analysis* on the list opens it again, on any computer with Fides, without reading it again.
+- **Files Fides cannot read get a clear message before any work** (CIPW-46), saying what happened and what to do.
+  - The cases: not a PDF (also a Word file or an image renamed to `.pdf`), empty, damaged, protected by a password, or longer than 400 pages without the statement pages entered.
+  - A scan on a computer without Tesseract or its Czech data is named as such, instead of "no statements found".
 - **When no statements are found,** their pages can be entered right on the case file, and the same file is read again (CIPW-46).
-- **Export to Excel** (CIPW-43): *Export Excel* on the case file gives `ICO_year_fides.xlsx` with the sheets *Data* (every value with its page, code, OCR confidence, review flag and correction), *Ratios* (formula, flags, traffic lights, change) and *Checks*. Also on the command line: `python scripts/export_excel.py <result.json>`.
-- **Saved analyses** (CIPW-43): *Save analysis* downloads a ZIP with the result, its corrections and its PDF; *Open saved analysis* on the list opens it again, on any computer with Fides, without reading it again.
+
+### Analysis
+
+- **Wrong numbers in the AI report are caught and asked for once more** (CIPW-17).
+  - When a number of the English report is in no field of the data, the model writes the report once more, with those numbers named.
+  - What is still wrong is marked, with its place in the text. The cost limit `llm.max_cost_usd` counts the second call.
+  - Every report records whether it passed on the first try; `python scripts/number_check_stats.py` counts it.
+  - On the 15 ground truth companies with Mistral Medium 3.5, every English report passed on the first try (CIPW-19).
+- **Statements in another currency** (EUR, USD, …) are named in a warning, in the input of the AI report, in the assessment and in the PDF. Their amounts are never shown as crowns and are not converted (CIPW-46).
+- **The prompt of the AI report is v9:** it names the currency of the amounts. v8 is kept, so the reports reviewed with it can be told apart.
+
+### Delivery
+
+- **The evaluation of CIPW-19 runs in the image:** `docker compose run --rm fides python scripts/measure_cipw19.py`. It measures the values found, the checks before and after the re-read, the OCR confidence and the times, split by scan and digital and by full and abbreviated (`docs/ocr.md`).
+- **The accuracy in the image is unchanged:** 96.2 % of the ground truth values, 1 wrong value not flagged.
+
+### Known issues
+
+- **A Czech translation can carry the number of an example.** The translation prompt shows the format with "176.52 million CZK". In 1 of 15 reports the translation wrote 176,52 instead of the right 137,56. The number check marks it in the report. New prompt versions without an example number follow.
+
+### Upgrading from 0.9.0
+
+- **Nothing to change:** the database and `.env` are taken over. `docker-compose.yml` runs `1.0.0`, and the offline image is `fides-1.0.0.tar.gz`.
+- Every stored result, also one of 0.9.0, can be saved as a ZIP and exported to Excel.
 
 ## 0.9.0 — 2026-11-24
 
@@ -36,7 +67,7 @@ What changed for the people who use Fides, one section per version. The version 
 - **The accuracy is measured in the image** on every push; below 96 % or above 1 silent error nothing is published. `docker compose run --rm fides python scripts/evaluate_extraction.py` measures it on your computer.
 - **A Windows path in `TESSERACT_CMD`** in `.env` no longer breaks OCR in the container.
 - **The app in Docker runs without root rights,** as the user `fides` (uid 10001), who may write only `outputs/`. On Linux a mounted `./outputs` must belong to that user, or set `FIDES_UID` / `FIDES_GID` in `.env` (`docs/run.md`). A folder Fides cannot write gives a clear message at start.
-- **`docker-compose.yml` runs a release** (`0.9.0`), not the latest build; `docker compose up --build` builds the code you have.
+- **`docker-compose.yml` runs a release** (`0.9.0` then), not the latest build; `docker compose up --build` builds the code you have.
 - **Offline image:** every GitHub release has the image as a file (`fides-<version>.tar.gz`, `docker load -i …`) and its `docker-compose.yml`, so Fides runs on a computer without internet.
 - **The command line in the container:** `docker compose run --rm fides python -m src.pipeline data/raw/<file>.pdf --out outputs/` (`docs/run.md`).
 
