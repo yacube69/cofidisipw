@@ -2,6 +2,12 @@
 
 What changed for the people who use Fides, one section per version. The version is set in `pyproject.toml` (the web app's `web/package.json` must match, `tests/test_api.py` checks it). A tag `vX.Y.Z` publishes a GitHub release with the section of that version and the Docker image `ghcr.io/yacube69/cofidisipw:X.Y.Z` (`docs/run.md`).
 
+## Unreleased
+
+### Analysis
+
+- **A translated report always has the numbers of the English one** (CIPW-67). A translation that changes a number is refused, and the English report is shown with the reason. The examples of the translation prompt (v5) no longer have figures a model could copy. This fixes the known issue of 1.0.0.
+
 ## 1.0.0 — 2026-11-30
 
 ### The app

@@ -34,7 +34,7 @@ from src.version import file_version
 
 ROOT = Path(__file__).resolve().parents[2]
 PROMPT_PATH = ROOT / "prompts" / "assessment_v9.md"
-TRANSLATION_PROMPT_PATH = ROOT / "prompts" / "translation_v4.md"
+TRANSLATION_PROMPT_PATH = ROOT / "prompts" / "translation_v5.md"
 DEFAULT_LANGUAGE = "en"
 MAX_TOKENS = 4000
 NO_RATING_WORDS = ("none", "null", "")
@@ -300,7 +300,9 @@ def translate_report(
     """Translate an English report, so every language carries the same analysis. Errors stay in `run.error`.
 
     The rating and the recommendation are not translated by the model: the code sets them. Checks: same number of
-    items in each list, and every number of the English text must be in the translation (a difference is a warning).
+    items in each list, and the same numbers as the English text. A translation that fails a check is refused
+    (`run.error`), so the pipeline shows the English report instead: a number of the translation that the English text
+    does not have was once the number of a prompt example (CIPW-67).
     """
     settings = settings or get_settings()
     run = ReportRun(
@@ -331,7 +333,7 @@ def translate_report(
         missing = numbers_in(_text_fields(english.report)) - numbers_in(_text_fields(run.report))
         added = numbers_in(_text_fields(run.report)) - numbers_in(_text_fields(english.report))
         if missing or added:
-            run.warnings.append(f"numbers differ from the English text: missing {sorted(missing)}, new {sorted(added)}")
+            raise ValueError(f"the translation changed numbers: missing {sorted(missing)}, new {sorted(added)}")
         add_recommendation(run, data, recommendation_config, language)
     except Exception as exc:
         run.report, run.error = None, f"{type(exc).__name__}: {exc}"

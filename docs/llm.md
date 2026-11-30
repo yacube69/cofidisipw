@@ -64,7 +64,7 @@ How the call works:
 ## For the AI report (CIPW-16)
 
 - **Code:** `src/report/generate.py` (`generate_report`, `translate_report`) asks through `ask_json` and nothing else; there is no provider setting. Offline mode calls no model; a call that could take the report over `llm.max_cost_usd` (what the report has cost so far, the first call when this is the retry, the English call when this is its translation, plus the estimated input and the longest answer) is refused before it is sent. `scripts/generate_reports.py --gemini` (a free key, the public ground truth only) is the one other way to a model, to tune the prompt: it is a flag of that script, never a setting, and the pipeline and the app do not use it.
-- **Prompt:** `prompts/assessment_v9.md` (it asks for a JSON answer) and `prompts/translation_v4.md`. Tune and review them on the model Cofidis will use: the quality of Czech text varies between Mistral models.
+- **Prompt:** `prompts/assessment_v9.md` (it asks for a JSON answer) and `prompts/translation_v5.md`. Tune and review them on the model Cofidis will use: the quality of Czech text varies between Mistral models.
 - **Answer:** the same fields as the rule-based assessment, with `source: "llm"`. The app and the PDF then show it without changes.
 - **After the call:** the number check (CIPW-17) checks every number in the text against the data, whatever the model. When a number is in no field of the data, the report is asked for once more: the input of that second call has a `correction_request` that names the numbers and the words around them (`docs/pipeline.md`). The prompt does not mention it; check on the model Cofidis will use that it follows the note.
 

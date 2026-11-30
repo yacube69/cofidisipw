@@ -84,10 +84,11 @@ It is `AssessmentReport.recommendation` (optional, filled by the code, not asked
 
 **Languages (10 Nov): written once, then translated.** The report is written in English (prompt `assessment_v9.md`);
 another language (`report.language` or `--language cs`) is the **translation of that English report**
-(`prompts/translation_v4.md`, `generate.translate_report`), so every language says the same. Writing each language
+(`prompts/translation_v5.md`, `generate.translate_report`), so every language says the same. Writing each language
 from scratch was tried on Skyport and gave different risks in English and Czech. The code checks the translation: the
-same number of items in each list (otherwise an error, nothing is saved) and every number of the English text in the
-translation (a difference is a warning in the run and in the JSON). Rating and recommendation are set by the code, not
+same number of items in each list and the same numbers as the English text. A translation that fails either is
+refused, and the English report is shown with the reason (CIPW-67: a translation once took 176,52, the number of an
+example of the prompt, instead of the report's 137,56). Rating and recommendation are set by the code, not
 by the model. A translation needs the English report: `--language cs` uses the saved English answer, or writes it
 first (and keeps the English page too). The fixed texts (headings, table labels, rating and recommendation wording,
 units) come from `src/report/texts.py`, a dictionary per language; another language falls back to English for them.
@@ -137,7 +138,8 @@ printed"; dates with the month as a word; a space between thousands also in perc
 checked against the worsening threshold; a rating that is `null` is explained once.
 v8 (14 Nov, after the review of PR #109) changes the way of asking, not the text rules: the answer is one JSON object
 (the model is reached through `src.llm.ask_json`, which asks for JSON, instead of a tool call), `bankruptcy` is a list
-with every model of `bankruptcy.MODELS`, and every ratio carries its traffic light. The translation prompt is v4.
+with every model of `bankruptcy.MODELS`, and every ratio carries its traffic light. The translation prompt is v4; v5 (30 Nov, CIPW-67) writes the examples of
+the number format with letters for the digits, so a model cannot copy a figure from them.
 v9 (26 Nov, CIPW-46) adds one rule: `company.amounts_in` names the currency of all amounts; when it is not CZK the model
 writes that currency instead of CZK/Kč and says in the data quality note that the statements are not in Czech crowns.
 To compare versions:

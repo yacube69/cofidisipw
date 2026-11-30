@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -953,10 +954,18 @@ def test_a_translation_keeps_the_models_own_reasoning_when_the_rules_agree_with_
     assert run.report.rating.reasoning == "Pravidlo R2."  # the model's paragraph, translated
 
 
-def test_a_translation_with_a_changed_number_is_a_warning():
+def test_a_translation_with_a_changed_number_is_refused():
+    """CIPW-67: a number the English text does not have (once the example of the prompt) never reaches the reader."""
     changed = {**CZECH, "summary": "Mondi Štětí a.s. má celková aktiva 29,6 mld. Kč."}
     run = generate.translate_report(_english(), _input(), language="cs", ask=FakeAsk(changed))
-    assert run.ok and any("numbers differ" in w and "29.5" in w and "29.6" in w for w in run.warnings)
+    assert not run.ok and "changed numbers" in run.error and "29.5" in run.error and "29.6" in run.error
+
+
+def test_the_translation_prompt_has_no_number_to_copy():
+    """CIPW-67: the examples of the number format use letters, so a model cannot copy a figure from them."""
+    text = generate.build_prompt("cs", generate.TRANSLATION_PROMPT_PATH)
+    rule = text[text.index("2. **Numbers keep their value.**") : text.index("3. **Names and codes stay.**")]
+    assert "A,BC mld. Kč" in rule and not re.search(r"\d+[.,]\d+", rule)
 
 
 def test_a_translation_with_other_number_of_items_is_an_error():
@@ -1046,7 +1055,7 @@ def test_the_czech_title_writes_the_date_the_czech_way():
 
 def test_the_translation_prompt_keeps_the_czech_terms_of_the_review():
     text = generate.TRANSLATION_PROMPT_PATH.read_text(encoding="utf-8")
-    assert generate.TRANSLATION_PROMPT_PATH.name == "translation_v4.md"
+    assert generate.TRANSLATION_PROMPT_PATH.name == "translation_v5.md"
     for term in ("neuvedeno", "zóna ohrožení", "modely bankrotu", "částečné hodnocení"):
         assert term in text
 
