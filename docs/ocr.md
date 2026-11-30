@@ -165,6 +165,14 @@ The cache of read pages (`outputs/cache/pagewords`) belongs to the versions that
 
 Fixed versions get no security updates by themselves: check the base image and the packages at the latest before each release (`docs/production.md`).
 
+The measurements of CIPW-19 (values found, the checks before and after the re-read, OCR confidence, times, split by
+scan and digital and by full and abbreviated) come from the same image:
+
+```bash
+docker compose build
+docker compose run --rm fides python scripts/measure_cipw19.py
+```
+
 ## Batch run on all statements (`scripts/run_reading.py`)
 
 ```bash
@@ -181,3 +189,4 @@ python -m src.extraction.reading data/raw/26161516_2025_statement.pdf 20
 ```
 
 writes `outputs/ocr/<file>_p20.json` and a PNG with every word box (green = confidence ≥ 70, red below).
+
