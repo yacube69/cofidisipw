@@ -97,7 +97,8 @@ export function CaseFile({ result, rows, dictionary, canVerify, onDelete, onRetr
           <p className="verdict-text">{verdict(result, list)}</p>
           {result.report?.recommendation && <p className="muted" lang={result.report.language}>{result.report.recommendation.label}</p>}
         </div>
-        <Trust total={rows.length} toVerify={toVerify} byHand={byHand} failed={failed.length} checks={checks.length} />
+        <Trust total={rows.length} toVerify={toVerify} byHand={byHand} failed={failed.length} checks={checks.length}
+          verify={toVerify > 0 && canVerify ? href(verifyOf(result.id)) : undefined} />
       </section>
 
       <div className="case-body">
@@ -187,7 +188,7 @@ export function CaseFile({ result, rows, dictionary, canVerify, onDelete, onRetr
 }
 
 /** Can the numbers be relied on? Next to the verdict, because the verdict is only as good as they are. */
-function Trust({ total, toVerify, byHand, failed, checks }: { total: number; toVerify: number; byHand: number; failed: number; checks: number }) {
+function Trust({ total, toVerify, byHand, failed, checks, verify }: { total: number; toVerify: number; byHand: number; failed: number; checks: number; verify?: string }) {
   const clean = total - toVerify - byHand;
   const word = total === 0 ? "Nothing was read" : toVerify > 0 ? "Provisional" : byHand > 0 ? "Verified by hand" : "Verified by the checks";
   return (
@@ -206,6 +207,7 @@ function Trust({ total, toVerify, byHand, failed, checks }: { total: number; toV
         {toVerify > 0 && `${toVerify} to verify. `}
         {checks > 0 && (failed ? `${failed} of ${checks} accounting checks ${failed === 1 ? "fails" : "fail"}.` : `All ${checks} accounting checks hold.`)}
       </p>
+      {verify && <a className="btn primary" href={verify}>Verify them now</a>}
     </div>
   );
 }

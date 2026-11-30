@@ -2,6 +2,16 @@
 
 A step-by-step guide for the team: how to start the web app, open it in the browser and show it to others. Everything runs on your own computer; the PDFs you upload never leave it.
 
+## Quick start
+
+With [Docker Desktop](https://www.docker.com/products/docker-desktop/) installed and running:
+
+1. In a terminal: `docker run --rm -p 8000:8000 -v fides-data:/workspace/outputs ghcr.io/yacube69/cofidisipw:1.0.0`
+2. Wait for `Application startup complete` (the first time the image is downloaded, about 430 MB).
+3. Open **http://localhost:8000**, open a sample or drop a PDF on the list.
+
+The rest of this page explains each way in detail, and what to do when something goes wrong.
+
 | Way | For | You need | First start |
 | --- | --- | --- | --- |
 | [A. Docker image](#a-docker-image) | trying the app, demos, testing | Docker Desktop | ~10 min (430 MB download) |

@@ -6,6 +6,11 @@ What changed for the people who use Fides, one section per version. The version 
 
 ### The app
 
+- **Findings of the usability test** (CIPW-66):
+  - A file being read has a moving bar and its time.
+  - *To verify* in the list and *Verify them now* next to *Can I rely on it?* open the review desk.
+  - *Add statements* says in one sentence what individual and consolidated statements are.
+  - `docs/run.md` starts with a quick start of three steps.
 - **A healthy sample for the demo:** Farmet a.s. 2023, a digital statement with low risk, both bankruptcy models in the safe zone, every accounting check holding and nothing to verify. Next to Mondi Štětí 2025 (high risk), the demo shows both ends (CIPW-49).
 
 ### Analysis

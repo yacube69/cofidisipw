@@ -100,7 +100,7 @@ describe("List of statements", () => {
     const row = (await screen.findByRole("button", { name: /Mondi Štětí a\.s\./ })).closest("tr")!;
     expect(within(row).getByText("High")).toBeTruthy();
     expect(within(row).getByText("0,55")).toBeTruthy();
-    expect(within(row).getByText("20 to verify")).toBeTruthy();
+    expect(within(row).getByRole("link", { name: "20 to verify" }).getAttribute("href")).toBe("#/r/mondi-2025/verify"); // CIPW-66
 
     // the first one is previewed, with the way to the case file and to the review desk
     const preview = screen.getByRole("complementary", { name: "Selected statement" });
@@ -136,7 +136,8 @@ describe("List of statements", () => {
     fireEvent.click(screen.getByRole("button", { name: "Read 2 files" }));
 
     const jobs = await screen.findByRole("list", { name: "Files being read" });
-    expect(within(jobs).getByText(/^Reading/)).toBeTruthy();
+    expect(within(jobs).getByText(/^Reading, 0:\d\d\. A digital PDF takes seconds/)).toBeTruthy();
+    expect(within(jobs).getByRole("progressbar", { name: "Reading a.pdf" })).toBeTruthy(); // CIPW-66
     expect(within(jobs).getByText("Waiting for its turn")).toBeTruthy();
     await waitFor(() => expect(answers).toHaveLength(1));
     answers[0](ok({ detail: "The PDF could not be read" }, 422));
@@ -265,6 +266,8 @@ describe("Case file", () => {
     expect(within(verdict).getByText("Provisional")).toBeTruthy();
     expect(within(verdict).getByText(/20 to verify\. 6 of 56 accounting checks fail/)).toBeTruthy();
     expect(screen.getByRole("link", { name: "Verify 20 values" })).toBeTruthy();
+    // CIPW-66: next to "Can I rely on it?", where the usability test looked for it
+    expect(screen.getByRole("link", { name: "Verify them now" }).getAttribute("href")).toBe("#/r/mondi-2025/verify");
 
     const why = screen.getByRole("region", { name: "Why" });
     expect(within(why).getByText("Both bankruptcy models are in the distress zone")).toBeTruthy();

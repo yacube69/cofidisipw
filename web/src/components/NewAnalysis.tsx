@@ -76,7 +76,7 @@ export function NewAnalysis({ onAnalyse }: Props) {
               </button>
             ))}
           </div>
-          <span className="hint">Group annual reports hold both sets</span>
+          <span className="hint">Individual: the company alone. Consolidated: the group with its subsidiaries. An annual report of a group often holds both; only the chosen set is read.</span>
         </div>
         {single && (
           <div className="field">

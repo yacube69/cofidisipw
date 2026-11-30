@@ -40,6 +40,8 @@ interface Props {
 type Filter = "all" | "verify" | "ready" | "high";
 const RATING: Record<Rating, string> = { high: "High", medium: "Medium", low: "Low" };
 
+/** 75 -> "1:15". */
+const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 const needs = (e: Entry) => (e.summary?.to_verify ?? 0) > 0;
 const ready = (e: Entry) => !!e.summary && e.summary.to_verify === 0 && e.summary.rating !== null;
 
@@ -126,10 +128,11 @@ export function Portfolio({ entries, jobs, canAnalyse, canDelete, onFiles, onOpe
                 {j.state === "reading" && <span className="spinner small" aria-hidden="true" />}
                 <span className="job-file">{j.file}</span>
                 <span role="status">
-                  {j.state === "reading" && `Reading, ${j.seconds} s. A scan takes about 20 seconds per page.`}
+                  {j.state === "reading" && `Reading, ${clock(j.seconds)}. A digital PDF takes seconds, a scan about 20 seconds per page.`}
                   {j.state === "waiting" && "Waiting for its turn"}
                   {j.state === "failed" && `Not read: ${j.error}`}
                 </span>
+                {j.state === "reading" && <span className="job-progress" role="progressbar" aria-label={`Reading ${j.file}`} />}
                 <button type="button" className="btn ghost" aria-label={`${j.state === "failed" ? "Dismiss" : "Cancel"} ${j.file}`} onClick={() => onCancel(j.file)}>
                   <X aria-hidden="true" />
                 </button>
@@ -170,7 +173,7 @@ export function Portfolio({ entries, jobs, canAnalyse, canDelete, onFiles, onOpe
                     })}
                     <td className="nowrap">
                       {s?.error ? <span className="data-tag failed">Not read</span>
-                        : needs(e) ? <span className="data-tag verify">{s!.to_verify} to verify</span>
+                        : needs(e) ? <a className="data-tag verify" href={href(verifyOf(e.id))} onClick={(ev) => ev.stopPropagation()}>{s!.to_verify} to verify</a>
                           : s ? <span className="muted">Verified</span> : "–"}
                     </td>
                   </tr>
