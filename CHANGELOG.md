@@ -6,6 +6,7 @@ What changed for the people who use Fides, one section per version. The version 
 
 ### The app
 
+- **Czech** (CIPW-70): *CZ / EN* in the top bar and on the sign-in switch the whole app, for the analysts of Cofidis' Czech branch. The choice is remembered; a Czech browser starts in Czech. The lines have the names of the decree, and the frequent warnings, errors and check names of the pipeline are shown in Czech; results, exports and logs stay as they were.
 - **Findings of the usability test** (CIPW-66):
   - A file being read has a moving bar and its time.
   - *To verify* in the list and *Verify them now* next to *Can I rely on it?* open the review desk.

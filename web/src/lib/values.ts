@@ -1,4 +1,6 @@
 import type { CheckResult, LineDef, Period, ResultView, Value } from "../types";
+import { lang, t } from "./i18n";
+import { checkName } from "./messages";
 
 export type Confidence = "high" | "check" | "review" | "manual";
 
@@ -6,13 +8,37 @@ export type Confidence = "high" | "check" | "review" | "manual";
 export const HIGH_CONF = 90;
 export const LOW_CONF = 75;
 
-export const CONFIDENCE_LABEL: Record<Confidence, string> = { high: "Confident", check: "Check", review: "Review", manual: "Verified" };
-export const PERIOD_LABEL: Record<Period, string> = {
-  gross: "Gross",
-  adjustment: "Adjustment",
-  current: "Current year",
-  prior: "Prior year",
+// getters: the words are those of the language the app shows now (CIPW-70)
+export const CONFIDENCE_LABEL: Record<Confidence, string> = {
+  get high() { return t("Confident"); },
+  get check() { return t("Check"); },
+  get review() { return t("Review"); },
+  get manual() { return t("Verified"); },
 };
+export const PERIOD_LABEL: Record<Period, string> = {
+  get gross() { return t("Gross"); },
+  get adjustment() { return t("Adjustment"); },
+  get current() { return t("Current year"); },
+  get prior() { return t("Prior year"); },
+};
+
+/** "AKTIVA CELKEM" -> "Aktiva celkem": a label of the decree as a name in a sentence or a list. */
+export function sentenceCase(label: string): string {
+  if (!label || /\p{Ll}/u.test(label)) return label;
+  const lower = label.toLocaleLowerCase("cs");
+  return lower.charAt(0).toLocaleUpperCase("cs") + lower.slice(1);
+}
+
+/** The name of a line in the language of the app: in Czech the label of the decree, in English its English name. */
+export function lineName(def: Pick<LineDef, "en" | "label"> | undefined, key: string): string {
+  if (!def) return key;
+  return lang() === "cs" ? sentenceCase(def.label) || def.en || key : def.en || key;
+}
+
+/** key -> the name of the line in the language of the app. */
+export function lineNames(dictionary: LineDef[]): Map<string, string> {
+  return new Map(dictionary.map((d) => [d.key, lineName(d, d.key)]));
+}
 
 /** Confident: text layer or clean OCR. Review: flagged by the parser or poor OCR. Check: everything between.
  * Verified: a person confirmed or corrected it in the app (CIPW-42), whatever the checks say. */
@@ -39,16 +65,17 @@ export function accountingChecks(checks: CheckResult[]): CheckResult[] {
 /** What a failed check means, in words: the line it is about instead of its formula (CIPW-65). */
 export function checkTitle(check: CheckResult, names: Map<string, string>): string {
   const net = /^Net = gross − adjustment \((.+)\)$/.exec(check.name);
-  if (net) return `${names.get(net[1]) ?? net[1]}: gross and correction do not give the net amount`;
-  const colon = check.name.indexOf(": ");
-  if (colon > 0) return `${check.name.slice(0, colon)}: the lines do not add up`;
-  return `${check.name} does not hold`;
+  if (net) return t("{line}: gross and correction do not give the net amount", { line: names.get(net[1]) ?? net[1] });
+  const local = checkName(check.name, names);
+  const colon = local.indexOf(": ");
+  if (colon > 0) return t("{name}: the lines do not add up", { name: local.slice(0, colon) });
+  return t("{name} does not hold", { name: local });
 }
 
 export interface ValueRow {
   id: string; // key:period, unique within a result
   key: string;
-  name: string; // English name from the dictionary
+  name: string; // the name in the language of the app (CIPW-70): Czech label or English name
   officialLabel: string; // Czech label from the decree
   readLabel: string; // label as read from the page
   code: string;
@@ -91,7 +118,7 @@ export function valueRows(result: ResultView, dictionary: LineDef[]): ValueRow[]
         rows.push({
           id,
           key,
-          name: defs.get(key)?.en || key,
+          name: lineName(defs.get(key), key),
           officialLabel: defs.get(key)?.label ?? "",
           readLabel: item.label ?? "",
           code: item.code ?? "",

@@ -1,15 +1,17 @@
 import { bridge, structure, type Part } from "../lib/evidence";
 import { formatNumber, formatRatio } from "../lib/format";
+import { t } from "../lib/i18n";
+import { dataText, ratioName } from "../lib/messages";
 import { ratioLight } from "../lib/summary";
 import type { Light, Ratio, ResultView } from "../types";
 
 /** One scale for a whole chart, by its largest amount: billions, millions or thousands of Kč. */
 function scaleOf(largest: number): { unit: string; text: (czk: number) => string } {
   const abs = Math.abs(largest);
-  const [unit, by, decimals] = abs >= 1e10 ? ["bn Kč", 1e9, 1] as const
-    : abs >= 1e8 ? ["m Kč", 1e6, 0] as const
-      : abs >= 1e6 ? ["m Kč", 1e6, 1] as const
-        : ["tis. Kč", 1e3, 0] as const;
+  const [unit, by, decimals] = abs >= 1e10 ? [t("bn Kč"), 1e9, 1] as const
+    : abs >= 1e8 ? [t("m Kč"), 1e6, 0] as const
+      : abs >= 1e6 ? [t("m Kč"), 1e6, 1] as const
+        : [t("tis. Kč"), 1e3, 0] as const;
   return { unit, text: (czk) => formatNumber(czk / by, decimals) };
 }
 
@@ -38,12 +40,12 @@ export function Structure({ result }: { result: ResultView }) {
   const lasting = s.financing.filter((p) => p.key === "equity" || p.key === "long").reduce((sum, p) => sum + p.czk, 0);
   return (
     <section className="panel chart" aria-labelledby="structure-title">
-      <h2 id="structure-title">{fixed > lasting ? "Fixed assets stand partly on short-term money" : "Fixed assets are covered by long-term money"}</h2>
-      <p className="muted">Balance sheet, {unit}, total {text(s.total)}</p>
+      <h2 id="structure-title">{fixed > lasting ? t("Fixed assets stand partly on short-term money") : t("Fixed assets are covered by long-term money")}</h2>
+      <p className="muted">{t("Balance sheet, {unit}, total {total}", { unit, total: text(s.total) })}</p>
       <div className="structure">
-        <span>Assets</span>
+        <span>{t("Assets")}</span>
         <Bar parts={s.assets} total={s.total} unit={unit} text={text} />
-        <span>Financed by</span>
+        <span>{t("Financed by")}</span>
         <Bar parts={s.financing} total={s.total} unit={unit} text={text} />
       </div>
     </section>
@@ -62,8 +64,8 @@ export function Bridge({ result }: { result: ResultView }) {
   const pos = (v: number) => ((v - bottom) / range) * 100;
   return (
     <section className="panel chart bridge-panel" aria-labelledby="bridge-title">
-      <h2 id="bridge-title">From operating result to profit</h2>
-      <p className="muted">{unit}, current year</p>
+      <h2 id="bridge-title">{t("From operating result to profit")}</h2>
+      <p className="muted">{t("{unit}, current year", { unit })}</p>
       <div className="bridge" style={{ gridTemplateColumns: `repeat(${steps.length}, minmax(0, 1fr))` }}>
         {steps.map((s) => {
           const low = Math.min(s.from, s.to);
@@ -86,6 +88,8 @@ export function Bridge({ result }: { result: ResultView }) {
 }
 
 const WORD: Record<Light, string> = { green: "Good", amber: "Watch", red: "Weak" };
+const STATE_CLASS: Record<string, string> = { Good: "good", Watch: "watch", Weak: "weak", Verify: "verify" };
+const stateText = (state: string) => ({ Good: t("Good"), Watch: t("Watch"), Weak: t("Weak"), Verify: t("Verify") } as Record<string, string>)[state] ?? state;
 const UNLIMITED = { x: 2, "%": 25, days: 120 } as const;
 
 /** Every ratio against its limit and against the year before, on one line. */
@@ -95,12 +99,12 @@ export function RatioBars({ result }: { result: ResultView }) {
   const industry = result.benchmarks?.industry_benchmarks ?? {};
   return (
     <section className="panel chart" aria-labelledby="ratios-title">
-      <h2 id="ratios-title">Ratios against the limits</h2>
-      <p className="muted">Line: limit of a good value. Dot: current year. Ring: year before.{Object.keys(industry).length > 0 && " Triangle: industry."}</p>
+      <h2 id="ratios-title">{t("Ratios against the limits")}</h2>
+      <p className="muted">{t("Line: limit of a good value. Dot: current year. Ring: year before.")}{Object.keys(industry).length > 0 && ` ${t("Triangle: industry.")}`}</p>
       <ul className="ratio-bars">
         {ratios.map((r) => <RatioLine key={r.key} result={result} ratio={r} industry={industry[r.key]?.value} />)}
       </ul>
-      {result.benchmarks?.source && <p className="faint small">Limits: {result.benchmarks.source}.</p>}
+      {result.benchmarks?.source && <p className="faint small">{t("Limits:")} {dataText(result.benchmarks.source)}.</p>}
     </section>
   );
 }
@@ -118,11 +122,11 @@ function RatioLine({ result, ratio, industry }: { result: ResultView; ratio: Rat
   const at = (x: number) => ((x - low) / (high - low || 1)) * 100;
   return (
     <li>
-      <span className="ratio-name" title={ratio.formula}>{ratio.name}{limits?.rule === "lower" && <span className="faint"> lower is better</span>}</span>
+      <span className="ratio-name" title={ratio.formula}>{ratioName(ratio.key, ratio.name)}{limits?.rule === "lower" && <span className="faint"> {t("lower is better")}</span>}</span>
       <span
         className="ratio-track"
         role="img"
-        aria-label={`${ratio.name} ${formatRatio(value, ratio.unit)}, year before ${formatRatio(prior, ratio.unit)}${good !== null ? `, limit ${formatRatio(good, ratio.unit)}` : ""}${industry !== undefined ? `, industry ${formatRatio(industry, ratio.unit)}` : ""}`}
+        aria-label={`${ratioName(ratio.key, ratio.name)} ${formatRatio(value, ratio.unit)}, ${t("year before")} ${formatRatio(prior, ratio.unit)}${good !== null ? `, ${t("limit")} ${formatRatio(good, ratio.unit)}` : ""}${industry !== undefined ? `, ${t("industry")} ${formatRatio(industry, ratio.unit)}` : ""}`}
       >
         <span className="ratio-axis" />
         {good !== null && <span className="ratio-limit" style={{ left: `${at(good)}%` }} />}
@@ -131,7 +135,7 @@ function RatioLine({ result, ratio, industry }: { result: ResultView; ratio: Rat
         {value !== null && <span className="ratio-dot" style={{ left: `${at(value)}%` }} />}
       </span>
       <strong className="num ratio-value">{formatRatio(value, ratio.unit)}</strong>
-      <span className={`ratio-state ${state.toLowerCase()}`} title={ratio.current.reason ?? undefined}>{state}</span>
+      <span className={`ratio-state ${STATE_CLASS[state] ?? ""}`} title={ratio.current.reason ?? undefined}>{stateText(state)}</span>
     </li>
   );
 }

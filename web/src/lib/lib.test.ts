@@ -1,10 +1,16 @@
-import { describe, expect, it } from "vitest";
+import { readdirSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
 import type { CheckResult, LineDef, Ratio, ResultView, Value } from "../types";
 import { formatAmount, formatChange, formatDate, formatNumber, formatRatio } from "./format";
+import { CS, CS_PLURAL } from "./cs";
+import { NO_STATEMENTS } from "./errors";
 import { bridge, claims, short, structure, verdict } from "./evidence";
+import { setLang, t, tn } from "./i18n";
+import { checkMessage, checkName, note, ratioName } from "./messages";
 import { href, parseRoute, statementOf, verifyOf } from "./route";
 import { ratioLight } from "./summary";
-import { accountingChecks, checkTitle, confidence, failedFields, valueRows } from "./values";
+import { accountingChecks, checkTitle, confidence, failedFields, lineName, valueRows } from "./values";
 
 const value = (over: Partial<Value> = {}): Value => ({
   value: 1000,
@@ -210,5 +216,85 @@ describe("evidence", () => {
       ["Operating result", 100e6], ["Interest", -30e6], ["Other financial", 5e6], ["Tax", -15e6], ["Profit", 60e6],
     ]);
     expect(bridge(company({}, { ...lines, profit_before_tax: [70e6] }))).toBeNull(); // a misread line
+  });
+});
+
+describe("Czech (CIPW-70)", () => {
+  afterEach(() => setLang("en"));
+
+  // the texts of the code: t("…") and tn(count, "…", "…") as written, in every file but the tests and the dictionary
+  const sources = () => {
+    const files: string[] = [];
+    const walk = (dir: string) => {
+      for (const e of readdirSync(dir, { withFileTypes: true })) {
+        const path = join(dir, e.name);
+        if (e.isDirectory()) walk(path);
+        else if (/\.tsx?$/.test(e.name) && !e.name.includes(".test.") && e.name !== "cs.ts") files.push(path);
+      }
+    };
+    walk(resolve(__dirname, ".."));
+    return files.map((f) => readFileSync(f, "utf8"));
+  };
+  const BACKSLASH = String.fromCharCode(92);
+  const STR = `"((?:[^"${BACKSLASH}${BACKSLASH}]|${BACKSLASH}${BACKSLASH}.)*)"`; // a string literal, escapes included
+  const text = (literal: string) => JSON.parse(`"${literal}"`) as string;
+  const holes = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(",");
+
+  it("has every text of the app in Czech, with the same placeholders, and nothing the app no longer says", () => {
+    const texts = new Set<string>();
+    const plurals = new Set<string>();
+    for (const source of sources()) {
+      for (const m of source.matchAll(new RegExp(String.raw`\b(?:t|tr)\(\s*${STR}`, "g"))) texts.add(text(m[1]));
+      for (const m of source.matchAll(new RegExp(String.raw`\btn\(\s*[^,]+?,\s*${STR}\s*,\s*${STR}`, "g"))) {
+        plurals.add(`${text(m[1])}|${text(m[2])}`);
+      }
+    }
+    expect(texts.size).toBeGreaterThan(300);
+    expect([...texts].filter((x) => !(x in CS))).toEqual([]);
+    expect([...plurals].filter((x) => !(x in CS_PLURAL))).toEqual([]);
+    expect(Object.keys(CS).filter((x) => !texts.has(x))).toEqual([]);
+    expect(Object.keys(CS_PLURAL).filter((x) => !plurals.has(x))).toEqual([]);
+    expect(Object.entries(CS).filter(([en, cs]) => holes(en) !== holes(cs)).map(([en]) => en)).toEqual([]);
+    for (const [key, [one, few, many]] of Object.entries(CS_PLURAL)) {
+      const other = holes(key.split("|")[1]);
+      expect([holes(few), holes(many)], key).toEqual([other, other]);
+      // the form for 1 may leave the count out ("Účetní kontrola sedí."), nothing else
+      expect(holes(one.replace("{n}", "")), key).toBe(holes(key.split("|")[1].replace("{n}", "")));
+    }
+  });
+
+  it("counts the Czech way: 1, 2 to 4, and 0 or 5 and more", () => {
+    setLang("cs");
+    expect([1, 3, 5, 0].map((n) => tn(n, "{n} file", "{n} files"))).toEqual(["1 soubor", "3 soubory", "5 souborů", "0 souborů"]);
+    expect(t("Statements")).toBe("Výkazy");
+    expect(t("Balance sheet, {unit}, total {total}", { unit: "mil. Kč", total: "12,5" })).toBe("Rozvaha, mil. Kč, celkem 12,5");
+    expect(t("A text nobody translated")).toBe("A text nobody translated");
+    expect(formatRatio(12, "days")).toBe("12 dní");
+    setLang("en");
+    expect(tn(1, "{n} file", "{n} files")).toBe("1 file");
+    expect(t("Statements")).toBe("Statements");
+  });
+
+  it("names the lines by the decree and says the frequent messages of Python in Czech, the rest as written", () => {
+    const names = new Map([["cash", "Peněžní prostředky"]]);
+    setLang("cs");
+    expect(lineName({ label: "AKTIVA CELKEM", en: "Total assets" }, "total_assets")).toBe("Aktiva celkem");
+    expect(lineName({ label: "Peněžní prostředky", en: "Cash" }, "cash")).toBe("Peněžní prostředky");
+    expect(note("reread: cash current: '20 156' read again as '20186'", names))
+      .toBe("nové čtení: Peněžní prostředky (běžné období): '20 156' přečteno znovu jako '20186'");
+    expect(note(`${NO_STATEMENTS}. The PDF may not hold the statements.`)).toMatch(/^hledání stran: nenalezena rozvaha ani výkaz zisku a ztráty\./);
+    expect(note("locate: the PDF also has consolidated statements (pages [12, 13]), not read"))
+      .toBe("hledání stran: PDF obsahuje také konsolidované výkazy (strany [12, 13]), ty se nečtou");
+    expect(note("This is not a PDF file, it looks like an image. Fides reads PDF files of annual reports and financial statements: export or save the document as PDF and try again."))
+      .toMatch(/^Toto není soubor PDF, vypadá jako obrázek\./);
+    expect(note("parse: something new")).toBe("parse: something new");
+    expect(checkName("Net = gross − adjustment (cash)", names)).toBe("Netto = brutto − korekce (Peněžní prostředky)");
+    expect(checkTitle(check({}), names)).toBe("Bilance: řádky nesedí");
+    expect(checkMessage("sum of parts differs by -1,000 CZK")).toBe("součet částí se liší o −1 000 Kč");
+    expect(ratioName("current_ratio", "Current ratio")).toBe("Běžná likvidita");
+    setLang("en");
+    expect(lineName({ label: "AKTIVA CELKEM", en: "Total assets" }, "total_assets")).toBe("Total assets");
+    expect(note("reread: cash current: '20 156' read again as '20186'", names)).toBe("reread: cash current: '20 156' read again as '20186'");
+    expect(checkName("Net = gross − adjustment (cash)", names)).toBe("Net = gross − adjustment (cash)");
   });
 });

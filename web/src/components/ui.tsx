@@ -1,5 +1,6 @@
 import { AlertTriangle, CheckCircle2, CircleDashed, FlaskConical, XCircle } from "lucide-react";
 import type { ReactNode } from "react";
+import { t } from "../lib/i18n";
 import type { Tone } from "../lib/summary";
 
 const ICONS: Record<Tone, typeof CheckCircle2> = {
@@ -25,8 +26,7 @@ export function MockBanner({ what }: { what: string }) {
     <div className="banner mock" role="note">
       <FlaskConical aria-hidden="true" />
       <span>
-        {what} are mock data of one real company (Mondi 2025), the same for every file, until the step is built. Use
-        them to review the layout, not the numbers.
+        {t("{what} are mock data of one real company (Mondi 2025), the same for every file, until the step is built. Use them to review the layout, not the numbers.", { what })}
       </span>
     </div>
   );

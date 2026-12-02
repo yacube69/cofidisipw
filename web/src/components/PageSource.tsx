@@ -1,4 +1,5 @@
 import { api } from "../lib/api";
+import { t } from "../lib/i18n";
 import type { BBox, ResultView } from "../types";
 
 interface Props {
@@ -14,7 +15,7 @@ interface Props {
 /** A window on a page of the statement with one amount in a yellow box: the trace of every number (CIPW-65). */
 export function PageSource({ result, page, bbox, zoom = 1, height, label }: Props) {
   const size = result.page_sizes[String(page)];
-  if (!size) return <div className="source-window empty-source" style={{ height }}>The image of page {page} is not available.</div>;
+  if (!size) return <div className="source-window empty-source" style={{ height }}>{t("The image of page {page} is not available.", { page })}</div>;
   const [w, h] = size;
   const cx = bbox ? (bbox.x0 + bbox.x1) / 2 / w : 0.5;
   const cy = bbox ? (bbox.y0 + bbox.y1) / 2 / h : 0.3;

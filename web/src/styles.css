@@ -498,6 +498,12 @@ table.statement.checks th:first-child { padding-left: 12px; }
 .signin-card h1 { font-size: 22px; }
 .signin-card .error { font-size: 14px; color: var(--bad); }
 
+/* CIPW-70: CZ / EN, in the top bar and on the sign-in card */
+.lang-switch { flex-wrap: nowrap; gap: 4px; }
+.lang-switch button { min-width: 40px; justify-content: center; }
+.signin-card { position: relative; }
+.signin-card .lang-switch { position: absolute; top: 24px; right: 24px; }
+
 /* ---------- about this result ---------- */
 dialog.about {
   width: min(760px, calc(100vw - 32px)); max-height: calc(100vh - 64px); overflow: auto;

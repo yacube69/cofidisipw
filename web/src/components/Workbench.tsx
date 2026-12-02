@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEven
 import { api } from "../lib/api";
 import { modelName } from "../lib/evidence";
 import { formatAmount, formatNumber, parseAmount, unitLabel } from "../lib/format";
+import { lang, t, tn } from "../lib/i18n";
+import { checkMessage, checkName, note, ratioName } from "../lib/messages";
 import { accountingChecks, CONFIDENCE_LABEL, PERIOD_LABEL, type Confidence, type ValueRow } from "../lib/values";
 import type { CheckResult, LineDef, Period, ResultView } from "../types";
 import { Status } from "./ui";
@@ -18,7 +20,7 @@ interface Props {
 
 type Tab = "assets" | "liabilities" | "income" | "checks";
 type Zoom = 1 | 1.5 | 2;
-const TABS: [Tab, string][] = [["assets", "Assets"], ["liabilities", "Equity and liabilities"], ["income", "Income statement"], ["checks", "Checks"]];
+const tabs = (): [Tab, string][] => [["assets", t("Assets")], ["liabilities", t("Equity and liabilities")], ["income", t("Income statement")], ["checks", t("Checks")]];
 const TONE: Record<Confidence, "ok" | "warn" | "bad"> = { high: "ok", check: "warn", review: "bad", manual: "ok" };
 const WORST: Confidence[] = ["review", "check", "manual", "high"];
 const PERIODS: Period[] = ["gross", "adjustment", "current", "prior"];
@@ -91,17 +93,17 @@ export function Workbench({ result, rows, dictionary, selectedId, onSelect, onCo
 
   return (
     <div className="workbench">
-      <section className="wb-main" aria-label="Statement">
+      <section className="wb-main" aria-label={t("Statement")}>
         <div className="wb-bar">
-          <div className="tabs" role="group" aria-label="Part of the statement">
-            {TABS.map(([key, label]) => (
+          <div className="tabs" role="group" aria-label={t("Part of the statement")}>
+            {tabs().map(([key, label]) => (
               <button key={key} type="button" aria-pressed={tab === key} onClick={() => setTab(key)}>
                 {label}{key === "checks" && failed > 0 && <span className="count bad">{failed}</span>}
               </button>
             ))}
           </div>
           {tab !== "checks" && (
-            <label className="toggle"><input type="checkbox" checked={onlyDoubt} onChange={(e) => setOnlyDoubt(e.target.checked)} />Only lines to look at</label>
+            <label className="toggle"><input type="checkbox" checked={onlyDoubt} onChange={(e) => setOnlyDoubt(e.target.checked)} />{t("Only lines to look at")}</label>
           )}
         </div>
         {tab === "checks" ? (
@@ -112,9 +114,9 @@ export function Workbench({ result, rows, dictionary, selectedId, onSelect, onCo
             onSelect(id);
           }} rows={rows} />
         ) : (
-          <div className="wb-table" tabIndex={0} onKeyDown={move} aria-label="Lines, use arrow keys to move">
+          <div className="wb-table" tabIndex={0} onKeyDown={move} aria-label={t("Lines, use arrow keys to move")}>
             <table className="statement">
-              <thead><tr><th>Line</th><th className="r">Current</th><th className="r">Year before</th><th className="r">Change</th><th>Status</th></tr></thead>
+              <thead><tr><th>{t("Line")}</th><th className="r">{t("Current")}</th><th className="r">{t("Year before")}</th><th className="r">{t("Change")}</th><th>{t("Status")}</th></tr></thead>
               <tbody>
                 {shown.map((l) => {
                   const cur = l.cells.current?.value.value ?? null;
@@ -125,26 +127,26 @@ export function Workbench({ result, rows, dictionary, selectedId, onSelect, onCo
                     <tr key={l.key} aria-selected={l.key === selected?.key} onClick={() => cell && onSelect(cell.id)}>
                       <td style={{ paddingLeft: 12 + Math.max(l.depth - 1, 0) * 16 }} className={l.depth <= 1 ? "main" : ""}>
                         <button type="button" onClick={() => cell && onSelect(cell.id)}>
-                          <span className="code">{l.code}</span> {l.czech} <span className="sub-en">{l.english}</span>
+                          <span className="code">{l.code}</span> {l.czech} {lang() !== "cs" && <span className="sub-en">{l.english}</span>}
                         </button>
                       </td>
                       <td className="r num">{formatAmount(cur, unit)}</td>
                       <td className="r num muted">{formatAmount(prior, unit)}</td>
                       <td className="r num">{change === null ? "–" : `${change > 0 ? "+" : ""}${formatNumber(change * 100, 1)} %`}</td>
-                      <td><span className={`state ${l.state}`}>{l.state === "review" ? "Verify" : CONFIDENCE_LABEL[l.state]}</span></td>
+                      <td><span className={`state ${l.state}`}>{l.state === "review" ? t("Verify") : CONFIDENCE_LABEL[l.state]}</span></td>
                     </tr>
                   );
                 })}
-                {shown.length === 0 && <tr><td colSpan={5} className="muted">{onlyDoubt ? "No line to look at in this part." : "No line was read in this part."}</td></tr>}
+                {shown.length === 0 && <tr><td colSpan={5} className="muted">{onlyDoubt ? t("No line to look at in this part.") : t("No line was read in this part.")}</td></tr>}
               </tbody>
             </table>
           </div>
         )}
         <footer className="wb-foot">
-          <span>Amounts in {unitLabel(unit)}, net</span>
-          <span>{checks.filter((c) => c.severity === "error").length - failed} of {checks.filter((c) => c.severity === "error").length} accounting checks hold</span>
-          {failed > 0 && <span className="bad">{failed} {failed === 1 ? "fails" : "fail"}</span>}
-          {toVerify > 0 && <span>{toVerify} values to verify</span>}
+          <span>{t("Amounts in {unit}, net", { unit: unitLabel(unit) })}</span>
+          <span>{t("{a} of {b} accounting checks hold", { a: checks.filter((c) => c.severity === "error").length - failed, b: checks.filter((c) => c.severity === "error").length })}</span>
+          {failed > 0 && <span className="bad">{tn(failed, "{n} fails", "{n} fail")}</span>}
+          {toVerify > 0 && <span>{tn(toVerify, "{n} value to verify", "{n} values to verify")}</span>}
         </footer>
       </section>
 
@@ -196,22 +198,22 @@ function Inspector({ result, rows, line, row, unit, checks, onSelect, onCorrect 
   };
 
   return (
-    <aside className="wb-side" aria-label="Page and selected line">
+    <aside className="wb-side" aria-label={t("Page and selected line")}>
       <div className="wb-viewer">
         <div className="viewer-bar">
-          <div className="tabs small" role="group" aria-label="Page">
-            {pages.map((p) => <button key={p} type="button" aria-pressed={page === p} onClick={() => setPage(p)}>p. {p}</button>)}
+          <div className="tabs small" role="group" aria-label={t("Page")}>
+            {pages.map((p) => <button key={p} type="button" aria-pressed={page === p} onClick={() => setPage(p)}>{t("p. {page}", { page: p })}</button>)}
           </div>
-          <div className="tabs small" role="group" aria-label="Zoom">
-            {([1, 1.5, 2] as Zoom[]).map((z) => <button key={z} type="button" aria-pressed={zoom === z} onClick={() => setZoom(z)}>{z === 1 ? "Fit" : `${z * 100} %`}</button>)}
+          <div className="tabs small" role="group" aria-label={t("Zoom")}>
+            {([1, 1.5, 2] as Zoom[]).map((z) => <button key={z} type="button" aria-pressed={zoom === z} onClick={() => setZoom(z)}>{z === 1 ? t("Fit") : `${z * 100} %`}</button>)}
           </div>
         </div>
         <div className="viewer-scroll">
-          {pages.length === 0 ? <p className="muted">No statement page was found in this PDF.</p> : (
+          {pages.length === 0 ? <p className="muted">{t("No statement page was found in this PDF.")}</p> : (
             <div className="page" style={{ width: `${zoom * 100}%`, aspectRatio: size ? `${size[0]} / ${size[1]}` : undefined }}>
-              <img src={api.pageUrl(result.id, page)} alt={`Page ${page} of ${result.file}`} />
+              <img src={api.pageUrl(result.id, page)} alt={t("Page {page} of {file}", { page, file: result.file })} />
               {size && (
-                <svg viewBox={`0 0 ${size[0]} ${size[1]}`} preserveAspectRatio="none" role="group" aria-label="Value boxes">
+                <svg viewBox={`0 0 ${size[0]} ${size[1]}`} preserveAspectRatio="none" role="group" aria-label={t("Value boxes")}>
                   {rows.filter((r) => r.value.page === page && r.value.bbox).map((r) => {
                     const b = r.value.bbox!;
                     return (
@@ -235,8 +237,8 @@ function Inspector({ result, rows, line, row, unit, checks, onSelect, onCorrect 
             <h2>{line.czech}</h2>
             <Status tone={TONE[row.confidence]}>{CONFIDENCE_LABEL[row.confidence]}</Status>
           </div>
-          <p className="muted">{[line.code, line.english, row.value.page && `page ${row.value.page}`].filter(Boolean).join(", ")}</p>
-          <div className="tabs small cells" role="group" aria-label="Amounts of this line">
+          <p className="muted">{[line.code, lang() !== "cs" && line.english, row.value.page && t("page {page}", { page: row.value.page })].filter(Boolean).join(", ")}</p>
+          <div className="tabs small cells" role="group" aria-label={t("Amounts of this line")}>
             {PERIODS.filter((p) => line.cells[p]).map((p) => (
               <button key={p} type="button" aria-pressed={row.period === p} onClick={() => onSelect(line.cells[p]!.id)}>
                 {PERIOD_LABEL[p]} <span className="num">{formatAmount(line.cells[p]!.value.value, unit)}</span>
@@ -248,20 +250,20 @@ function Inspector({ result, rows, line, row, unit, checks, onSelect, onCorrect 
           <TakesPart checks={checks} row={row} />
           <UsedBy result={result} row={row} />
           <details>
-            <summary>How it was read</summary>
+            <summary>{t("How it was read")}</summary>
             <dl>
-              <dt>Printed text</dt><dd className="mono">{row.value.raw ?? "–"}</dd>
-              <dt>Label on the page</dt><dd>{row.readLabel || "–"}</dd>
-              <dt>In CZK</dt><dd className="num">{row.value.value === null ? "–" : formatNumber(row.value.value)}</dd>
-              <dt>Source</dt><dd>{row.value.source === "manual" ? "checked by hand in the app" : row.value.source === "ocr" ? `OCR, confidence ${row.value.ocr_conf?.toFixed(0) ?? "–"}` : "text layer"}</dd>
-              <dt>Line match</dt><dd>{row.value.match_score?.toFixed(0) ?? "–"} / 100</dd>
-              {row.value.confirmed_by && (row.failedChecks.length === 0 || row.value.source === "manual") && (<><dt>Confirmed by</dt><dd>{row.value.confirmed_by}</dd></>)}
-              {row.value.note && (<><dt>Note</dt><dd>{row.value.note}</dd></>)}
+              <dt>{t("Printed text")}</dt><dd className="mono">{row.value.raw ?? "–"}</dd>
+              <dt>{t("Label on the page")}</dt><dd>{row.readLabel || "–"}</dd>
+              <dt>{t("In CZK")}</dt><dd className="num">{row.value.value === null ? "–" : formatNumber(row.value.value)}</dd>
+              <dt>{t("Source")}</dt><dd>{row.value.source === "manual" ? t("checked by hand in the app") : row.value.source === "ocr" ? t("OCR, confidence {p}", { p: row.value.ocr_conf?.toFixed(0) ?? "–" }) : t("text layer")}</dd>
+              <dt>{t("Line match")}</dt><dd>{row.value.match_score?.toFixed(0) ?? "–"} / 100</dd>
+              {row.value.confirmed_by && (row.failedChecks.length === 0 || row.value.source === "manual") && (<><dt>{t("Confirmed by")}</dt><dd>{checkName(row.value.confirmed_by)}</dd></>)}
+              {row.value.note && (<><dt>{t("Note")}</dt><dd>{note(row.value.note)}</dd></>)}
             </dl>
           </details>
         </div>
       ) : (
-        <p className="muted wb-hint">Pick a line in the table or a box on the page to see where the number came from, which checks it takes part in and what uses it.</p>
+        <p className="muted wb-hint">{t("Pick a line in the table or a box on the page to see where the number came from, which checks it takes part in and what uses it.")}</p>
       )}
     </aside>
   );
@@ -271,12 +273,12 @@ function TakesPart({ checks, row }: { checks: CheckResult[]; row: ValueRow }) {
   const mine = checks.filter((c) => c.severity === "error" && (c.terms?.length
     ? c.terms.some((t) => t.key === row.key && t.period === row.period)
     : c.fields.includes(row.key) && (c.period === row.period || c.period === null)));
-  if (mine.length === 0) return <p className="muted">No accounting check uses this amount.</p>;
+  if (mine.length === 0) return <p className="muted">{t("No accounting check uses this amount.")}</p>;
   return (
     <section>
-      <h3>Takes part in</h3>
+      <h3>{t("Takes part in")}</h3>
       <ul className="plain-list">
-        {mine.map((c, i) => <li key={i}><span>{c.name}</span><span className={c.passed ? "holds" : "fails"}>{c.passed ? "Holds" : "Fails"}</span></li>)}
+        {mine.map((c, i) => <li key={i}><span>{checkName(c.name)}</span><span className={c.passed ? "holds" : "fails"}>{c.passed ? t("Holds") : t("Fails")}</span></li>)}
       </ul>
     </section>
   );
@@ -286,13 +288,13 @@ function UsedBy({ result, row }: { result: ResultView; row: ValueRow }) {
   if (row.period !== "current" && row.period !== "prior") return null;
   const period = row.period;
   const used = [
-    ...(result.ratios?.ratios ?? []).filter((r) => row.key in (r[period].inputs ?? {})).map((r) => r.name),
+    ...(result.ratios?.ratios ?? []).filter((r) => row.key in (r[period].inputs ?? {})).map((r) => ratioName(r.key, r.name)),
     ...(result.bankruptcy?.models ?? []).filter((m) => row.key in (m[period].inputs ?? {})).map((m) => modelName(m.key, m.name)),
   ];
   return (
     <section>
-      <h3>Used by</h3>
-      <p>{used.length ? used.join(", ") : "No ratio or model."}</p>
+      <h3>{t("Used by")}</h3>
+      <p>{used.length ? used.join(", ") : t("No ratio or model.")}</p>
     </section>
   );
 }
@@ -311,53 +313,53 @@ function ReviewForm({ row, unit, saving, error, onSave }: { row: ValueRow; unit:
     if (czk !== undefined && (!same || toLook)) onSave(czk);
   };
   return (
-    <form className="review-form" onSubmit={submit} aria-label={`Check ${row.name}`}>
+    <form className="review-form" onSubmit={submit} aria-label={t("Check {name}", { name: row.name })}>
       <label className="field">
-        <span>{toLook ? "Is this the amount on the page?" : "Correct this value"} ({unitLabel(unit)})</span>
+        <span>{toLook ? t("Is this the amount on the page?") : t("Correct this value")} ({unitLabel(unit)})</span>
         <input value={text} onChange={(e) => setText(e.target.value)} inputMode="decimal" aria-invalid={czk === undefined} />
-        {czk === undefined && <span className="error">Enter a number, e.g. 1 234 or −56</span>}
+        {czk === undefined && <span className="error">{t("Enter a number, e.g. 1 234 or −56")}</span>}
       </label>
       {v.candidates.length > 0 && (
         <div className="readings">
-          Other readings:
+          {t("Other readings:")}
           {v.candidates.map((c) => <button key={c} type="button" className="btn small" onClick={() => setText(formatAmount(c, unit))}>{formatAmount(c, unit)}</button>)}
         </div>
       )}
       <div className="actions">
         {same ? (
-          toLook && <button type="submit" className="btn primary" disabled={saving}>Confirm value</button>
+          toLook && <button type="submit" className="btn primary" disabled={saving}>{t("Confirm value")}</button>
         ) : (
           <>
-            <button type="submit" className="btn primary" disabled={saving || czk === undefined}>Save correction</button>
-            <button type="button" className="btn ghost" onClick={() => setText(initial)} disabled={saving}>Undo</button>
+            <button type="submit" className="btn primary" disabled={saving || czk === undefined}>{t("Save correction")}</button>
+            <button type="button" className="btn ghost" onClick={() => setText(initial)} disabled={saving}>{t("Undo")}</button>
           </>
         )}
       </div>
-      {saving && <p className="faint small">Computing the checks and ratios again…</p>}
-      {error && <p className="error" role="alert">{error}</p>}
+      {saving && <p className="faint small">{t("Computing the checks and ratios again…")}</p>}
+      {error && <p className="error" role="alert">{note(error)}</p>}
     </form>
   );
 }
 
-const CHECK_PERIOD = { current: "Current year", prior: "Year before", gross: "Gross" } as const;
+const checkPeriod = (p: "current" | "prior" | "gross") => ({ current: t("Current year"), prior: t("Year before"), gross: t("Gross") })[p];
 
 function Checks({ checks, names, unit, rows, onShow }: { checks: CheckResult[]; names: Map<string, string>; unit: number | null; rows: ValueRow[]; onShow: (id: string) => void }) {
   const failed = checks.filter((c) => !c.passed);
   const [onlyFailed, setOnlyFailed] = useState(failed.length > 0);
   const shown = onlyFailed ? failed : checks;
-  if (checks.length === 0) return <div className="empty"><h2>No checks ran</h2><p>Too few lines were read to test any accounting identity.</p></div>;
+  if (checks.length === 0) return <div className="empty"><h2>{t("No checks ran")}</h2><p>{t("Too few lines were read to test any accounting identity.")}</p></div>;
   return (
     <div className="wb-checks">
       <p className="muted">
-        Each check tests an identity the statement must satisfy. A failed one means that at least one of its amounts was read wrong, or that the statement itself does not add up. Sums allow ±1 {unitLabel(unit)} for rounding.
+        {t("Each check tests an identity the statement must satisfy. A failed one means that at least one of its amounts was read wrong, or that the statement itself does not add up. Sums allow ±1 {unit} for rounding.", { unit: unitLabel(unit) })}
       </p>
-      <div className="tabs small" role="group" aria-label="Show checks">
-        <button type="button" aria-pressed={onlyFailed} onClick={() => setOnlyFailed(true)}>Failed <span className="num">{failed.length}</span></button>
-        <button type="button" aria-pressed={!onlyFailed} onClick={() => setOnlyFailed(false)}>All <span className="num">{checks.length}</span></button>
+      <div className="tabs small" role="group" aria-label={t("Show checks")}>
+        <button type="button" aria-pressed={onlyFailed} onClick={() => setOnlyFailed(true)}>{t("Failed")} <span className="num">{failed.length}</span></button>
+        <button type="button" aria-pressed={!onlyFailed} onClick={() => setOnlyFailed(false)}>{t("All")} <span className="num">{checks.length}</span></button>
       </div>
       <div className="table-scroll">
         <table className="statement checks">
-          <thead><tr><th>Status</th><th>Check</th><th>Period</th><th className="r">Difference</th><th>Amounts</th></tr></thead>
+          <thead><tr><th>{t("Status")}</th><th>{t("Accounting check")}</th><th>{t("Period")}</th><th className="r">{t("Difference")}</th><th>{t("Amounts")}</th></tr></thead>
           <tbody>
             {shown.map((c, i) => {
               const cells = c.terms?.length
@@ -366,14 +368,14 @@ function Checks({ checks, names, unit, rows, onShow }: { checks: CheckResult[]; 
               const oneLine = cells.length > 1 && cells.every((x) => x.key === cells[0].key);
               return (
                 <tr key={i}>
-                  <td><Status tone={c.passed ? "ok" : c.severity === "error" ? "bad" : "warn"}>{c.passed ? "Holds" : c.severity === "error" ? "Fails" : "Warning"}</Status></td>
-                  <td>{c.name}{c.message && <span className="sub">{c.message}</span>}</td>
-                  <td>{c.period ? CHECK_PERIOD[c.period] : "–"}</td>
+                  <td><Status tone={c.passed ? "ok" : c.severity === "error" ? "bad" : "warn"}>{c.passed ? t("Holds") : c.severity === "error" ? t("Fails") : t("Warning")}</Status></td>
+                  <td>{checkName(c.name, names)}{c.message && <span className="sub">{checkMessage(c.message)}</span>}</td>
+                  <td>{c.period ? checkPeriod(c.period) : "–"}</td>
                   <td className="r num">{c.difference === null || c.passed ? "–" : formatAmount(c.difference, unit)}</td>
                   <td>
                     <div className="chips">
                       {cells.filter((x) => rows.some((r) => r.id === x.id)).map((x) => (
-                        <button key={x.id} type="button" className="chip" onClick={() => onShow(x.id)} title="Show on the page">
+                        <button key={x.id} type="button" className="chip" onClick={() => onShow(x.id)} title={t("Show on the page")}>
                           {oneLine ? PERIOD_LABEL[x.period] : names.get(x.key) ?? x.key}
                         </button>
                       ))}
@@ -382,7 +384,7 @@ function Checks({ checks, names, unit, rows, onShow }: { checks: CheckResult[]; 
                 </tr>
               );
             })}
-            {shown.length === 0 && <tr><td colSpan={5}><Status tone="ok">Every check holds</Status></td></tr>}
+            {shown.length === 0 && <tr><td colSpan={5}><Status tone="ok">{t("Every check holds")}</Status></td></tr>}
           </tbody>
         </table>
       </div>

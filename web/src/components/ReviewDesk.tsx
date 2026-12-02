@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { api, type Amount } from "../lib/api";
 import { formatAmount, parseAmount, unitLabel } from "../lib/format";
+import { t, t as tr, tn } from "../lib/i18n";
+import { checkName, note } from "../lib/messages";
 import { caseOf, href } from "../lib/route";
-import { checkTitle, PERIOD_LABEL, type ValueRow } from "../lib/values";
-import type { CheckResult, LineDef, ResultView, ReviewTask } from "../types";
+import { lineNames, PERIOD_LABEL, type ValueRow } from "../lib/values";
+import type { CheckResult, LineDef, Rating, ResultView, ReviewTask } from "../types";
 import { PageSource } from "./PageSource";
 import { TopBar } from "./TopBar";
 
@@ -18,7 +20,7 @@ interface Props {
 
 const cellId = (c: { key: string; period: string }) => `${c.key}:${c.period}`;
 const TRIAL_DELAY = 180; // ms after the last key before the checks are tried with the typed amounts
-const RISK = { high: "High risk", medium: "Medium risk", low: "Low risk" } as const;
+const risk = (r: Rating) => ({ high: t("High risk"), medium: t("Medium risk"), low: t("Low risk") })[r];
 
 /** The doubted amounts, one failed check after another, next to the printed row (CIPW-65). */
 export function ReviewDesk({ result, rows, dictionary, canVerify, onSave }: Props) {
@@ -32,7 +34,7 @@ export function ReviewDesk({ result, rows, dictionary, canVerify, onSave }: Prop
   const [error, setError] = useState("");
   const skipped = useRef(new Set<string>());
   const unit = result.statements.metadata.unit_multiplier;
-  const names = useMemo(() => new Map(dictionary.map((d) => [d.key, d.en])), [dictionary]);
+  const names = useMemo(() => lineNames(dictionary), [dictionary]);
   const byId = useMemo(() => new Map(rows.map((r) => [r.id, r])), [rows]);
 
   useEffect(() => {
@@ -149,11 +151,11 @@ export function ReviewDesk({ result, rows, dictionary, canVerify, onSave }: Prop
 
   const company = result.display_name ?? result.file;
   const done = tasks ? Math.max(total - tasks.length, 0) : 0;
-  const progress = tasks ? `${done} of ${total} resolved` : "Loading";
+  const progress = tasks ? t("{a} of {b} resolved", { a: done, b: total }) : t("Loading");
 
   return (
     <div className="desk">
-      <TopBar crumbs={[{ label: company, to: caseOf(result.id) }, { label: "Verify" }]}>
+      <TopBar crumbs={[{ label: company, to: caseOf(result.id) }, { label: t("Verify") }]}>
         {total > 0 && (
           <div className="desk-progress">
             <div role="img" aria-label={progress} className="desk-steps">
@@ -162,29 +164,29 @@ export function ReviewDesk({ result, rows, dictionary, canVerify, onSave }: Prop
             <span>{progress}</span>
           </div>
         )}
-        <a className="btn" href={href(caseOf(result.id))}>Back to case file</a>
+        <a className="btn" href={href(caseOf(result.id))}>{t("Back to case file")}</a>
       </TopBar>
 
-      {error && <div className="banner error" role="alert">{error}</div>}
+      {error && <div className="banner error" role="alert">{note(error)}</div>}
       {tasks && tasks.length === 0 && (
         <main className="desk-done">
-          <h1>Everything is verified</h1>
+          <h1>{t("Everything is verified")}</h1>
           <p>
-            {result.report?.rating.value ? `${RISK[result.report.rating.value]} after the verification.` : "No rating is possible from this statement."}
+            {result.report?.rating.value ? t("{risk} after the verification.", { risk: risk(result.report.rating.value) }) : t("No rating is possible from this statement.")}
           </p>
-          <a className="btn primary" href={href(caseOf(result.id))}>Open case file</a>
+          <a className="btn primary" href={href(caseOf(result.id))}>{t("Open case file")}</a>
         </main>
       )}
 
       {task && (
         <div className="desk-body">
-          <nav className="desk-queue" aria-label="To verify">
+          <nav className="desk-queue" aria-label={t("To verify")}>
             <p>{queueNote(tasks!)}</p>
             {tasks!.map((t) => (
               <button key={t.id} type="button" aria-current={t.id === task.id ? "true" : undefined} onClick={() => setCurrent(t.id)}>
                 <span className="q-name">{taskTitle(t, names)}</span>
                 <span className="q-sub">{taskSub(t, byId)}</span>
-                <span className="q-tag">{skipped.current.has(t.id) && t.id !== task.id ? "Skipped" : t.kind === "check" ? "Fails" : "Doubted"}</span>
+                <span className="q-tag">{skipped.current.has(t.id) && t.id !== task.id ? tr("Skipped") : t.kind === "check" ? tr("Fails") : tr("Doubted")}</span>
               </button>
             ))}
           </nav>
@@ -194,15 +196,15 @@ export function ReviewDesk({ result, rows, dictionary, canVerify, onSave }: Prop
               <>
                 <div className="desk-ask">
                   <h1>{row.name}, {PERIOD_LABEL[row.period].toLowerCase()}</h1>
-                  <p className="muted">{[row.officialLabel, row.value.page && `page ${row.value.page}`, row.code].filter(Boolean).join(", ")}</p>
+                  <p className="muted">{[row.officialLabel, row.value.page && t("page {page}", { page: row.value.page }), row.code].filter(Boolean).join(", ")}</p>
                 </div>
                 {row.value.page !== null && (
-                  <PageSource result={result} page={row.value.page} bbox={row.value.bbox} zoom={1.08} height={230} label={`The row on page ${row.value.page} of ${result.file}`} />
+                  <PageSource result={result} page={row.value.page} bbox={row.value.bbox} zoom={1.08} height={230} label={t("The row on page {page} of {file}", { page: row.value.page, file: result.file })} />
                 )}
                 <form className="desk-form" onSubmit={submit}>
                   <div className="desk-read">
-                    <h2>What is printed?</h2>
-                    <div className="desk-options" role="group" aria-label="Readings">
+                    <h2>{t("What is printed?")}</h2>
+                    <div className="desk-options" role="group" aria-label={t("Readings")}>
                       {options.map((o, i) => (
                         <button key={o.text} type="button" className={o.derived ? "derived" : ""} aria-pressed={(drafts[activeId!] ?? formatAmount(row.value.value, unit)) === o.text}
                           onClick={() => setDrafts((d) => ({ ...d, [activeId!]: o.text }))} disabled={!canVerify}>
@@ -213,25 +215,25 @@ export function ReviewDesk({ result, rows, dictionary, canVerify, onSave }: Prop
                     </div>
                     {options.some((o) => o.derived) && (
                       <p className="desk-warning">
-                        An amount the check needs was not read. Take it only when the page prints it: if another amount of the check is misread too, it is wrong.
+                        {t("An amount the check needs was not read. Take it only when the page prints it: if another amount of the check is misread too, it is wrong.")}
                       </p>
                     )}
                     <label className="field">
-                      <span>Amount, {unitLabel(unit)}</span>
+                      <span>{t("Amount")}, {unitLabel(unit)}</span>
                       <input inputMode="decimal" value={drafts[activeId!] ?? formatAmount(row.value.value, unit)} disabled={!canVerify}
                         onChange={(e) => setDrafts((d) => ({ ...d, [activeId!]: e.target.value }))} aria-invalid={amountOf(activeId!) === undefined} />
-                      {amountOf(activeId!) === undefined && <span className="error">Enter a number, e.g. 1 234 or −56</span>}
+                      {amountOf(activeId!) === undefined && <span className="error">{t("Enter a number, e.g. 1 234 or −56")}</span>}
                     </label>
                   </div>
 
                   {task.check && check && (
-                    <section className={`desk-check ${holds ? "holds" : "fails"}`} aria-label="The check">
-                      <h2>{holds ? "The check holds" : "The check fails"}</h2>
+                    <section className={`desk-check ${holds ? "holds" : "fails"}`} aria-label={t("The check")}>
+                      <h2>{holds ? t("The check holds") : t("The check fails")}</h2>
                       <Equation task={task} byId={byId} amountOf={amountOf} unit={unit} active={activeId} onPick={setCell} />
                       <p aria-live="polite">
-                        {pending ? "Checking…" : holds
+                        {pending ? t("Checking…") : holds
                           ? solvedNote(task, tried)
-                          : check.difference !== null ? `Off by ${formatAmount(Math.abs(check.difference), unit)} ${unitLabel(unit)}. Pick an amount above to see it on the page.` : ""}
+                          : check.difference !== null ? t("Off by {x} {unit}. Pick an amount above to see it on the page.", { x: formatAmount(Math.abs(check.difference), unit), unit: unitLabel(unit) }) : ""}
                       </p>
                     </section>
                   )}
@@ -239,25 +241,25 @@ export function ReviewDesk({ result, rows, dictionary, canVerify, onSave }: Prop
                     {canVerify ? (
                       <>
                         <button type="submit" className="btn primary" disabled={!ready}>
-                          {busy ? "Saving…" : task.kind === "value" && changed.length === 0 ? "Confirm and next" : "Save and next"}
+                          {busy ? t("Saving…") : task.kind === "value" && changed.length === 0 ? t("Confirm and next") : t("Save and next")}
                         </button>
                         {task.kind === "check" && !holds && (
                           <button type="button" className="btn" disabled={busy || invalid || pending} onClick={() => void save(all())}
-                            title="The page really prints these amounts, so the statement itself does not add up">
-                            Confirm all {cells.length} amounts as printed
+                            title={t("The page really prints these amounts, so the statement itself does not add up")}>
+                            {tn(cells.length, "Confirm all {n} amounts as printed", "Confirm all {n} amounts as printed")}
                           </button>
                         )}
-                        <button type="button" className="btn" onClick={skip} disabled={busy}>Not readable, skip</button>
-                        <span className="faint small">Enter saves, 1 to 9 choose an amount, S skips</span>
+                        <button type="button" className="btn" onClick={skip} disabled={busy}>{t("Not readable, skip")}</button>
+                        <span className="faint small">{t("Enter saves, 1 to 9 choose an amount, S skips")}</span>
                       </>
                     ) : (
-                      <span className="muted">Your role can read this but not verify it.</span>
+                      <span className="muted">{t("Your role can read this but not verify it.")}</span>
                     )}
                   </div>
                 </form>
               </>
             ) : (
-              <div className="empty"><h2>No amount to show</h2><p>The lines of this check were not read. Check it on the page in the statement.</p></div>
+              <div className="empty"><h2>{t("No amount to show")}</h2><p>{t("The lines of this check were not read. Check it on the page in the statement.")}</p></div>
             )}
           </main>
         </div>
@@ -271,28 +273,31 @@ function conf(row: ValueRow): number {
   return row.value.ocr_conf ?? 100;
 }
 
-function taskTitle(t: ReviewTask, names: Map<string, string>): string {
-  if (t.check) {
-    const net = /^Net = gross − adjustment \((.+)\)$/.exec(t.check.name);
+/** The line or the part of the statement a task is about: the name of its check without the formula. */
+function taskTitle(task: ReviewTask, names: Map<string, string>): string {
+  if (task.check) {
+    const net = /^Net = gross − adjustment \((.+)\)$/.exec(task.check.name);
     if (net) return names.get(net[1]) ?? net[1];
-    return checkTitle(t.check, names).replace(/: the lines do not add up$| does not hold$/, "");
+    const name = checkName(task.check.name, names);
+    const colon = name.indexOf(": ");
+    return colon > 0 ? name.slice(0, colon) : name;
   }
-  return names.get(t.values[0].key) ?? t.values[0].key;
+  return names.get(task.values[0].key) ?? task.values[0].key;
 }
 
-function taskSub(t: ReviewTask, byId: Map<string, ValueRow>): string {
-  const pages = new Set(t.values.map((v) => byId.get(cellId(v))?.value.page).filter(Boolean));
-  const when = t.check?.period === "prior" || (t.kind === "value" && t.values[0].period === "prior") ? ", year before" : "";
-  return `${t.values.length} ${t.values.length === 1 ? "amount" : "amounts"}${pages.size ? `, page ${[...pages].join(", ")}` : ""}${when}`;
+function taskSub(task: ReviewTask, byId: Map<string, ValueRow>): string {
+  const pages = new Set(task.values.map((v) => byId.get(cellId(v))?.value.page).filter(Boolean));
+  const when = task.check?.period === "prior" || (task.kind === "value" && task.values[0].period === "prior") ? `, ${t("year before")}` : "";
+  return `${tn(task.values.length, "{n} amount", "{n} amounts")}${pages.size ? `, ${t("page {page}", { page: [...pages].join(", ") })}` : ""}${when}`;
 }
 
 function queueNote(tasks: ReviewTask[]): string {
-  const checks = tasks.filter((t) => t.kind === "check").length;
+  const checks = tasks.filter((x) => x.kind === "check").length;
   const single = tasks.length - checks;
   const parts = [];
-  if (checks) parts.push(`${checks} failed ${checks === 1 ? "check" : "checks"}`);
-  if (single) parts.push(`${single} doubted ${single === 1 ? "amount" : "amounts"}`);
-  return `${parts.join(" and ")} to verify. The right amount usually clears the whole check.`;
+  if (checks) parts.push(tn(checks, "{n} failed check", "{n} failed checks"));
+  if (single) parts.push(tn(single, "{n} doubted amount", "{n} doubted amounts"));
+  return t("{what} to verify. The right amount usually clears the whole check.", { what: parts.join(` ${t("and")} `) });
 }
 
 /** What the amount may be: as read, other readings, and what a check needs (never a reading). */
@@ -304,17 +309,17 @@ function readings(row: ValueRow, unit: number | null): { text: string; why: stri
     if (!out.some((o) => o.text === text)) out.push({ text, why, derived });
   };
   if (v.value !== null) {
-    add(v.value, v.source === "manual" ? "checked by hand" : v.ocr_conf === null ? "as read" : `as read, OCR ${Math.round(v.ocr_conf)} % sure`, false);
+    add(v.value, v.source === "manual" ? t("checked by hand") : v.ocr_conf === null ? t("as read") : t("as read, OCR {p} % sure", { p: Math.round(v.ocr_conf) }), false);
   }
-  for (const c of v.candidates) add(c, "another reading", false);
-  for (const p of v.proposals ?? []) add(p, "the check needs it", true);
+  for (const c of v.candidates) add(c, t("another reading"), false);
+  for (const p of v.proposals ?? []) add(p, t("the check needs it"), true);
   return out.slice(0, 9);
 }
 
 function solvedNote(task: ReviewTask, tried: CheckResult[] | null): string {
   if (!tried || !task.check) return "";
   const failing = tried.filter((c) => !c.passed).length;
-  return failing === 0 ? "Every accounting check holds then." : `${failing} ${failing === 1 ? "check is" : "checks are"} left after it.`;
+  return failing === 0 ? t("Every accounting check holds then.") : tn(failing, "{n} check is left after it.", "{n} checks are left after it.");
 }
 
 function Equation({ task, byId, amountOf, unit, active, onPick }: {
@@ -329,7 +334,7 @@ function Equation({ task, byId, amountOf, unit, active, onPick }: {
   const label = (id: string, key: string) => {
     const row = byId.get(id);
     const sameLine = terms.every((t) => t.key === terms[0].key);
-    return sameLine && row ? PERIOD_LABEL[row.period === "current" ? "current" : row.period].replace("Current year", "Net") : row?.name ?? key;
+    return sameLine && row ? (row.period === "current" ? t("Net") : PERIOD_LABEL[row.period]) : row?.name ?? key;
   };
   return (
     <table className="equation">

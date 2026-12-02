@@ -2,6 +2,8 @@ import { FolderOpen, Search, Upload, X } from "lucide-react";
 import { useMemo, useRef, useState, type DragEvent } from "react";
 import { modelName } from "../lib/evidence";
 import { formatDate, formatNumber } from "../lib/format";
+import { t, tn } from "../lib/i18n";
+import { note } from "../lib/messages";
 import { caseOf, href, verifyOf } from "../lib/route";
 import type { Rating, Summary } from "../types";
 import { Gauge } from "./Gauge";
@@ -38,7 +40,8 @@ interface Props {
 }
 
 type Filter = "all" | "verify" | "ready" | "high";
-const RATING: Record<Rating, string> = { high: "High", medium: "Medium", low: "Low" };
+const RATING = (r: Rating) => ({ high: t("High"), medium: t("Medium"), low: t("Low") })[r];
+const RISK = (r: Rating) => ({ high: t("High risk"), medium: t("Medium risk"), low: t("Low risk") })[r];
 
 /** 75 -> "1:15". */
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
@@ -46,7 +49,7 @@ const needs = (e: Entry) => (e.summary?.to_verify ?? 0) > 0;
 const ready = (e: Entry) => !!e.summary && e.summary.to_verify === 0 && e.summary.rating !== null;
 
 export function RatingTag({ rating }: { rating: Rating | null | undefined }) {
-  return <span className={`rating-tag ${rating ?? "none"}`}>{rating ? RATING[rating] : "No rating"}</span>;
+  return <span className={`rating-tag ${rating ?? "none"}`}>{rating ? RATING(rating) : t("No rating")}</span>;
 }
 
 export function Portfolio({ entries, jobs, canAnalyse, canDelete, onFiles, onOpenSaved, onCancel, onDelete }: Props) {
@@ -68,7 +71,7 @@ export function Portfolio({ entries, jobs, canAnalyse, canDelete, onFiles, onOpe
       if (filter === "verify" && !needs(e)) return false;
       if (filter === "ready" && !ready(e)) return false;
       if (filter === "high" && e.summary?.rating !== "high") return false;
-      return !q || [e.summary?.company, e.summary?.ico, e.file, e.label].some((t) => t?.toLowerCase().includes(q));
+      return !q || [e.summary?.company, e.summary?.ico, e.file, e.label].some((x) => x?.toLowerCase().includes(q));
     });
   }, [entries, filter, query]);
   const selected = shown.find((e) => e.id === picked) ?? shown[0] ?? null;
@@ -94,27 +97,27 @@ export function Portfolio({ entries, jobs, canAnalyse, canDelete, onFiles, onOpe
     >
       <section className="portfolio-list" aria-labelledby="statements-title">
         <div className="list-head">
-          <h1 id="statements-title">Statements</h1>
+          <h1 id="statements-title">{t("Statements")}</h1>
           <label className="search">
             <Search aria-hidden="true" />
-            <span className="sr-only">Search</span>
-            <input type="search" placeholder="Company, IČO or file" value={query} onChange={(e) => setQuery(e.target.value)} />
+            <span className="sr-only">{t("Search")}</span>
+            <input type="search" placeholder={t("Company, IČO or file")} value={query} onChange={(e) => setQuery(e.target.value)} />
           </label>
           {canAnalyse && (
             <>
-              <button type="button" className="btn" onClick={() => saved.current?.click()}><FolderOpen aria-hidden="true" />Open saved analysis</button>
-              <input ref={saved} type="file" accept=".zip,application/zip" hidden aria-label="Saved analysis (ZIP)"
+              <button type="button" className="btn" onClick={() => saved.current?.click()}><FolderOpen aria-hidden="true" />{t("Open saved analysis")}</button>
+              <input ref={saved} type="file" accept=".zip,application/zip" hidden aria-label={t("Saved analysis (ZIP)")}
                 onChange={(e) => {
                   const file = e.target.files?.[0];
                   if (file) onOpenSaved(file);
                   e.target.value = "";
                 }} />
-              <a className="btn primary" href={href({ page: "new" })}><Upload aria-hidden="true" />Add statements</a>
+              <a className="btn primary" href={href({ page: "new" })}><Upload aria-hidden="true" />{t("Add statements")}</a>
             </>
           )}
         </div>
-        <div className="filters" role="group" aria-label="Filter">
-          {([["all", "All"], ["verify", "To verify"], ["ready", "Ready"], ["high", "High risk"]] as const).map(([key, label]) => (
+        <div className="filters" role="group" aria-label={t("Filter")}>
+          {([["all", t("All")], ["verify", t("To verify")], ["ready", t("Ready")], ["high", t("High risk")]] as const).map(([key, label]) => (
             <button key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)}>
               {label} <span className="num">{counts[key]}</span>
             </button>
@@ -122,18 +125,18 @@ export function Portfolio({ entries, jobs, canAnalyse, canDelete, onFiles, onOpe
         </div>
 
         {jobs.length > 0 && (
-          <ul className="jobs" aria-label="Files being read">
+          <ul className="jobs" aria-label={t("Files being read")}>
             {jobs.map((j) => (
               <li key={j.file} className={j.state}>
                 {j.state === "reading" && <span className="spinner small" aria-hidden="true" />}
                 <span className="job-file">{j.file}</span>
                 <span role="status">
-                  {j.state === "reading" && `Reading, ${clock(j.seconds)}. A digital PDF takes seconds, a scan about 20 seconds per page.`}
-                  {j.state === "waiting" && "Waiting for its turn"}
-                  {j.state === "failed" && `Not read: ${j.error}`}
+                  {j.state === "reading" && t("Reading, {time}. A digital PDF takes seconds, a scan about 20 seconds per page.", { time: clock(j.seconds) })}
+                  {j.state === "waiting" && t("Waiting for its turn")}
+                  {j.state === "failed" && `${t("Not read:")} ${note(j.error ?? "")}`}
                 </span>
-                {j.state === "reading" && <span className="job-progress" role="progressbar" aria-label={`Reading ${j.file}`} />}
-                <button type="button" className="btn ghost" aria-label={`${j.state === "failed" ? "Dismiss" : "Cancel"} ${j.file}`} onClick={() => onCancel(j.file)}>
+                {j.state === "reading" && <span className="job-progress" role="progressbar" aria-label={t("Reading {file}", { file: j.file })} />}
+                <button type="button" className="btn ghost" aria-label={j.state === "failed" ? t("Dismiss {file}", { file: j.file }) : t("Cancel {file}", { file: j.file })} onClick={() => onCancel(j.file)}>
                   <X aria-hidden="true" />
                 </button>
               </li>
@@ -145,11 +148,11 @@ export function Portfolio({ entries, jobs, canAnalyse, canDelete, onFiles, onOpe
           <table className="statements">
             <thead>
               <tr>
-                <th>Company</th>
-                <th>Period</th>
-                <th>Rating</th>
+                <th>{t("Company")}</th>
+                <th>{t("Period")}</th>
+                <th>{t("Rating")}</th>
                 {models.map((m) => <th key={m.key} className="r">{m.name}</th>)}
-                <th>Data</th>
+                <th>{t("Data")}</th>
               </tr>
             </thead>
             <tbody>
@@ -161,7 +164,7 @@ export function Portfolio({ entries, jobs, canAnalyse, canDelete, onFiles, onOpe
                       <button type="button" className="row-open" onClick={() => setPicked(e.id)}>
                         <span className="row-name">{s?.company || e.label}</span>
                         <span className="sub">
-                          {[s?.ico, s?.industry, e.sample ? "sample" : null].filter(Boolean).join(" · ") || e.file}
+                          {[s?.ico, s?.industry, e.sample ? t("sample") : null].filter(Boolean).join(" · ") || e.file}
                         </span>
                       </button>
                     </td>
@@ -172,22 +175,22 @@ export function Portfolio({ entries, jobs, canAnalyse, canDelete, onFiles, onOpe
                       return <td key={m.key} className="r num">{score?.score == null ? "–" : formatNumber(score.score, 2)}</td>;
                     })}
                     <td className="nowrap">
-                      {s?.error ? <span className="data-tag failed">Not read</span>
-                        : needs(e) ? <a className="data-tag verify" href={href(verifyOf(e.id))} onClick={(ev) => ev.stopPropagation()}>{s!.to_verify} to verify</a>
-                          : s ? <span className="muted">Verified</span> : "–"}
+                      {s?.error ? <span className="data-tag failed">{t("Not read")}</span>
+                        : needs(e) ? <a className="data-tag verify" href={href(verifyOf(e.id))} onClick={(ev) => ev.stopPropagation()}>{t("{n} to verify", { n: s!.to_verify })}</a>
+                          : s ? <span className="muted">{t("Verified")}</span> : "–"}
                     </td>
                   </tr>
                 );
               })}
               {shown.length === 0 && (
-                <tr><td colSpan={4 + models.length} className="muted">{entries.length ? "No statement fits the filter." : "No statement yet."}</td></tr>
+                <tr><td colSpan={4 + models.length} className="muted">{entries.length ? t("No statement fits the filter.") : t("No statement yet.")}</td></tr>
               )}
             </tbody>
           </table>
         </div>
         {canAnalyse && (
           <p className="drop-hint">
-            <strong>Drop PDFs here.</strong> Whole annual reports are fine: Fides finds the statements in them. Several files are read one after another; a saved analysis (ZIP) opens without being read again.
+            <strong>{t("Drop PDFs here.")}</strong> {t("Whole annual reports are fine: Fides finds the statements in them. Several files are read one after another; a saved analysis (ZIP) opens without being read again.")}
           </p>
         )}
       </section>
@@ -200,19 +203,19 @@ export function Portfolio({ entries, jobs, canAnalyse, canDelete, onFiles, onOpe
 function Preview({ entry, canVerify, deletable, onDelete }: { entry: Entry; canVerify: boolean; deletable: boolean; onDelete: () => void }) {
   const s = entry.summary;
   return (
-    <aside className="preview" aria-label="Selected statement">
+    <aside className="preview" aria-label={t("Selected statement")}>
       <div>
         <h2>{s?.company || entry.label}</h2>
         <p className="muted">
-          {[s?.ico && `IČO ${s.ico}`, s?.period_end && formatDate(s.period_end), s?.consolidation === "consolidated" ? "consolidated" : null, s && (s.source === "ocr" ? "scan" : "digital")].filter(Boolean).join(" · ")}
+          {[s?.ico && `IČO ${s.ico}`, s?.period_end && formatDate(s.period_end), s?.consolidation === "consolidated" ? t("consolidated") : null, s && (s.source === "ocr" ? t("scan") : t("digital"))].filter(Boolean).join(" · ")}
         </p>
       </div>
       <div className="panel">
-        <p className="preview-rating">{s?.rating ? `${RATING[s.rating]} risk` : "No rating"}</p>
+        <p className="preview-rating">{s?.rating ? RISK(s.rating) : t("No rating")}</p>
         <p className="muted">
-          {!s ? "This result has no summary." : s.error ? s.error
-            : s.rating ? (s.report_source === "llm" ? "AI report, rating by fixed rules." : "Assessment by fixed rules.")
-              : "The models and the ratios could not be computed from this filing."}
+          {!s ? t("This result has no summary.") : s.error ? note(s.error)
+            : s.rating ? (s.report_source === "llm" ? t("AI report, rating by fixed rules.") : t("Assessment by fixed rules."))
+              : t("The models and the ratios could not be computed from this filing.")}
         </p>
       </div>
       {s && s.models.length > 0 && (
@@ -225,21 +228,23 @@ function Preview({ entry, canVerify, deletable, onDelete }: { entry: Entry; canV
       {s && (
         <p>
           {s.to_verify > 0
-            ? `${s.to_verify} of ${s.values} values to verify${s.failed ? `, ${s.failed} accounting ${s.failed === 1 ? "check fails" : "checks fail"}` : ""}.`
-            : s.values ? `All ${s.values} values read without doubt${s.checks ? `, all ${s.checks} accounting checks hold` : ""}.` : "No value was read."}
-          {s.verified_by_hand > 0 && ` ${s.verified_by_hand} verified by hand.`}
+            ? `${t("{a} of {b} values to verify", { a: s.to_verify, b: s.values })}${s.failed ? `, ${tn(s.failed, "{n} accounting check fails", "{n} accounting checks fail")}` : ""}.`
+            : s.values
+              ? `${tn(s.values, "All {n} values read without doubt", "All {n} values read without doubt")}${s.checks ? `, ${tn(s.checks, "all {n} accounting checks hold", "all {n} accounting checks hold")}` : ""}.`
+              : t("No value was read.")}
+          {s.verified_by_hand > 0 && ` ${t("{n} verified by hand.", { n: s.verified_by_hand })}`}
         </p>
       )}
       <div className="actions">
-        <a className="btn primary" href={href(caseOf(entry.id))}>Open case file</a>
-        {canVerify && needs(entry) && <a className="btn" href={href(verifyOf(entry.id))}>Verify {s!.to_verify} values</a>}
+        <a className="btn primary" href={href(caseOf(entry.id))}>{t("Open case file")}</a>
+        {canVerify && needs(entry) && <a className="btn" href={href(verifyOf(entry.id))}>{tn(s!.to_verify, "Verify {n} value", "Verify {n} values")}</a>}
       </div>
       <p className="faint preview-file">
         {entry.file}
         {entry.created_at && `, ${new Date(entry.created_at).toLocaleDateString("cs-CZ")}`}
         {entry.owner && `, ${entry.owner}`}
       </p>
-      {deletable && <button type="button" className="link danger" onClick={onDelete}>Delete this statement</button>}
+      {deletable && <button type="button" className="link danger" onClick={onDelete}>{t("Delete this statement")}</button>}
     </aside>
   );
 }

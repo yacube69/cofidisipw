@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CaseFile } from "./components/CaseFile";
 import { NewAnalysis } from "./components/NewAnalysis";
 import { Portfolio, type Entry, type Job } from "./components/Portfolio";
@@ -8,6 +8,8 @@ import { TopBar } from "./components/TopBar";
 import { Workbench } from "./components/Workbench";
 import { api, SIGNED_OUT, type Amount } from "./lib/api";
 import { noStatements } from "./lib/errors";
+import { initialLang, LANGUAGE_EVENT, saveLang, setLang, t, tn, type Lang } from "./lib/i18n";
+import { note } from "./lib/messages";
 import { caseOf, href, parseRoute, statementOf, verifyOf, type Route } from "./lib/route";
 import { valueRows, type ValueRow } from "./lib/values";
 import type { AuthState, LineDef, ResultView, Sample, StatementPages, StoredResult } from "./types";
@@ -37,6 +39,12 @@ export default function App() {
   const [uploads, setUploads] = useState<Upload[]>([]);
   const [now, setNow] = useState(() => Date.now());
   const [error, setError] = useState("");
+  // CIPW-70: the language of the app; the switch draws everything again in the other one
+  const [language, setLanguage] = useState<Lang>(() => {
+    const first = initialLang();
+    setLang(first);
+    return first;
+  });
   const abort = useRef<AbortController | null>(null);
   const reading = useRef<string | null>(null);
   // files of this session whose statements were not found, by result: they can be read again with the pages (CIPW-46)
@@ -46,12 +54,24 @@ export default function App() {
   const signedIn = auth !== null && (auth.mode === "none" || auth.user !== null);
   const role = auth?.user?.role ?? "admin";
   const canAnalyse = role !== "viewer";
-  const unreachable = (e: Error) => setError(`The Fides service is not reachable (${e.message}). Is the container running?`);
+  const unreachable = (e: Error) => setError(t("The Fides service is not reachable ({e}). Is the container running?", { e: e.message }));
 
   const go = useCallback((to: Route) => {
     window.location.hash = href(to);
     setRoute(to);
     window.scrollTo({ top: 0 });
+  }, []);
+
+  useEffect(() => {
+    const onLanguage = (e: Event) => {
+      const next = (e as CustomEvent<Lang>).detail;
+      if (next !== "cs" && next !== "en") return;
+      setLang(next);
+      saveLang(next);
+      setLanguage(next);
+    };
+    window.addEventListener(LANGUAGE_EVENT, onLanguage);
+    return () => window.removeEventListener(LANGUAGE_EVENT, onLanguage);
   }, []);
 
   useEffect(() => {
@@ -163,13 +183,13 @@ export default function App() {
         setResult(r);
         go(caseOf(r.id));
       })
-      .catch((e: Error) => setError(`${file.name}: ${e.message}`));
+      .catch((e: Error) => setError(`${file.name}: ${note(e.message)}`));
   };
 
   const add = (files: File[], scope: Scope = "individual", pages: StatementPages = NO_PAGES) => {
     const pdfs = files.filter(isPdf);
     const zips = files.filter(isZip);
-    if (pdfs.length + zips.length < files.length) setError(files.length === 1 ? "Choose a PDF file" : "Only PDF files were added");
+    if (pdfs.length + zips.length < files.length) setError(files.length === 1 ? t("Choose a PDF file") : t("Only PDF files were added"));
     zips.forEach(openSaved);
     setUploads((list) => [
       ...list.filter((u) => u.state !== "failed"),
@@ -191,7 +211,7 @@ export default function App() {
   };
 
   const remove = (id: string, file: string) => {
-    if (!window.confirm(`Delete ${file} with its corrections? This cannot be undone.`)) return;
+    if (!window.confirm(t("Delete {file} with its corrections? This cannot be undone.", { file }))) return;
     api.remove(id)
       .then(() => {
         setStored((list) => list.filter((r) => r.id !== id));
@@ -208,7 +228,8 @@ export default function App() {
   }, [result]);
   const correct = useCallback((row: ValueRow, czk: number) => save([{ key: row.key, period: row.period, value: czk }]), [save]);
 
-  const rows = useMemo(() => (result ? valueRows(result, dictionary) : []), [result, dictionary]);
+  // the names of the lines are those of the language shown
+  const rows = useMemo(() => (result ? valueRows(result, dictionary) : []), [result, dictionary, language]);
   const entries: Entry[] = useMemo(() => [
     ...stored.map((r) => ({
       id: r.id, file: r.file, label: r.company || r.file, owner: r.owner, created_at: r.created_at, sample: false, summary: r.summary ?? null,
@@ -221,7 +242,7 @@ export default function App() {
   const deletable = (owner: string | null | undefined) => role === "admin" || (!!owner && owner === auth?.user?.name);
 
   if (auth === null) {
-    return error ? <main className="signin"><div className="banner error" role="alert">{error}</div></main> : null;
+    return error ? <main className="signin"><div className="banner error" role="alert">{note(error)}</div></main> : null;
   }
   if (!signedIn) return <SignIn onSignedIn={setAuth} />;
 
@@ -229,26 +250,26 @@ export default function App() {
   const shown = route.page === "result" && result?.id === route.id ? result : null;
   const company = shown?.display_name ?? shown?.statements.metadata.company_name ?? shown?.file ?? "";
   const again = shown ? notFound.current.get(shown.id) : undefined;
-  const banner = error ? <div className="banner error" role="alert">{error}</div> : null;
+  const banner = error ? <div className="banner error" role="alert">{note(error)}</div> : null;
 
   if (shown && route.page === "result" && route.view === "verify") {
     return (
-      <>
+      <Fragment key={language}>
         {banner}
         <ReviewDesk key={shown.id} result={shown} rows={rows} dictionary={dictionary} canVerify={canAnalyse} onSave={save} />
-      </>
+      </Fragment>
     );
   }
 
-  const crumbs = route.page === "new" ? [{ label: "Add statements" }]
+  const crumbs = route.page === "new" ? [{ label: t("Add statements") }]
     : shown && route.page === "result"
-      ? route.view === "statement" ? [{ label: company, to: caseOf(shown.id) }, { label: "Statement" }] : [{ label: company }]
+      ? route.view === "statement" ? [{ label: company, to: caseOf(shown.id) }, { label: t("Statement") }] : [{ label: company }]
       : [];
   return (
-    <div className="app">
+    <div className="app" key={language}>
       <TopBar crumbs={crumbs} user={user} onSignOut={signOut}>
         {shown && route.page === "result" && route.view === "statement" && canAnalyse && rows.some((r) => r.confidence === "review") && (
-          <a className="btn" href={href(verifyOf(shown.id))}>Verify {rows.filter((r) => r.confidence === "review").length} values</a>
+          <a className="btn" href={href(verifyOf(shown.id))}>{tn(rows.filter((r) => r.confidence === "review").length, "Verify {n} value", "Verify {n} values")}</a>
         )}
       </TopBar>
       {banner}
@@ -265,9 +286,9 @@ export default function App() {
         />
       )}
       {route.page === "new" && (canAnalyse ? <NewAnalysis onAnalyse={add} /> : (
-        <div className="empty"><h2>Your role can only read</h2><p>As a viewer you can open the statements and download them.</p></div>
+        <div className="empty"><h2>{t("Your role can only read")}</h2><p>{t("As a viewer you can open the statements and download them.")}</p></div>
       ))}
-      {route.page === "result" && !shown && !error && <div className="empty" role="status"><div className="spinner" aria-hidden="true" /><p>Opening the statement</p></div>}
+      {route.page === "result" && !shown && !error && <div className="empty" role="status"><div className="spinner" aria-hidden="true" /><p>{t("Opening the statement")}</p></div>}
       {shown && route.page === "result" && route.view === "case" && (
         <CaseFile
           result={shown}
@@ -294,8 +315,8 @@ export default function App() {
         />
       )}
       <footer className="app-foot">
-        <span>Every number, traced to its page.</span>
-        <span>Fides {__FIDES_VERSION__}, Cofidis IPW 2026 prototype</span>
+        <span>{t("Every number, traced to its page.")}</span>
+        <span>{t("Fides {v}, Cofidis IPW 2026 prototype", { v: __FIDES_VERSION__ })}</span>
       </footer>
     </div>
   );

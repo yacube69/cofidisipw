@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
+import { setLang } from "./lib/i18n";
 
 // The saved sample result as the API serves it (src/api.py _view): without page_words, plus id, page sizes and limits
 function sampleView() {
@@ -85,6 +86,8 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  window.localStorage.clear(); // the language chosen in a test
+  setLang("en");
 });
 
 const openCase = async () => {
@@ -498,7 +501,7 @@ describe("Sign-in and errors", () => {
     expect(await screen.findByRole("heading", { name: "Sign in" })).toBeTruthy();
     expect(calls.some((c) => c.url === "/api/samples")).toBe(false); // nothing loads before sign-in
 
-    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "jnovak" } });
+    fireEvent.change(screen.getByLabelText("User name"), { target: { value: "jnovak" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "wrong one" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByText("Wrong name or password")).toBeTruthy();
@@ -531,5 +534,54 @@ describe("Sign-in and errors", () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("down", { status: 502, statusText: "Bad Gateway" })));
     render(<App />);
     expect(await screen.findByRole("alert")).toHaveProperty("textContent", expect.stringContaining("not reachable"));
+  });
+});
+
+describe("Czech (CIPW-70)", () => {
+  it("switches the whole app to Czech and back, and remembers the choice", async () => {
+    await openCase();
+    fireEvent.click(screen.getByRole("button", { name: "CZ" }));
+
+    const verdict = await screen.findByRole("region", { name: "Závěr" });
+    expect(within(verdict).getByText("Vysoké riziko")).toBeTruthy();
+    expect(within(verdict).getByText("Předběžné")).toBeTruthy();
+    expect(within(verdict).getByText(/20 k ověření\. 6 z 56 účetních kontrol nesedí/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Ověřit 20 hodnot" })).toBeTruthy();
+    const why = screen.getByRole("region", { name: "Proč" });
+    expect(within(why).getByText("Oba modely bankrotu jsou v zóně tísně")).toBeTruthy();
+    expect(within(why).getByText("Zisk klesl o 68 %")).toBeTruthy();
+    // what Python wrote, in Czech by its pattern; the lines by the decree
+    expect(screen.getByText(/^nové čtení: Peněžní prostředky \(běžné období\): '20 156' přečteno znovu jako '20186'$/)).toBeTruthy();
+    expect(document.documentElement.lang).toBe("cs");
+    expect(window.localStorage.getItem("fides-language")).toBe("cs");
+
+    fireEvent.click(screen.getByRole("button", { name: "EN" }));
+    expect(await screen.findByRole("region", { name: "Verdict" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Verify 20 values" })).toBeTruthy();
+    expect(window.localStorage.getItem("fides-language")).toBe("en");
+  });
+
+  it("opens in the language chosen before, the sign-in included", async () => {
+    window.localStorage.setItem("fides-language", "cs");
+    serve((url) => (url === "/api/auth/me" ? { mode: "local", user: null } : undefined));
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: "Přihlásit" })).toBeTruthy();
+    expect(screen.getByLabelText("Uživatelské jméno")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "CZ" }).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("shows the statement and the review desk in Czech", async () => {
+    window.localStorage.setItem("fides-language", "cs");
+    window.location.hash = "#/r/mondi-2025/statement/cash:current";
+    render(<App />);
+    const side = await screen.findByRole("complementary", { name: "Strana a vybraný řádek" });
+    expect(within(side).getByRole("heading", { name: "Peněžní prostředky" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Aktiva" }).getAttribute("aria-pressed")).toBe("true");
+    cleanup();
+
+    window.location.hash = "#/r/mondi-2025/verify";
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: "Kontrola nesedí" })).toBeTruthy();
+    expect(screen.getByText(/^K ověření: 1 nesedící kontrola\./)).toBeTruthy();
   });
 });

@@ -1,3 +1,5 @@
+import { t } from "./i18n";
+
 // Czech number style: narrow no-break space between thousands, comma for decimals, minus sign.
 const groups = (digits: string) => digits.replace(/\B(?=(\d{3})+(?!\d))/g, " ");
 
@@ -28,15 +30,15 @@ export function unitLabel(unit: number | null): string {
 export function formatRatio(value: number | null, unit: "x" | "%" | "days"): string {
   if (value === null) return "–";
   if (unit === "%") return `${formatNumber(value, 1)} %`;
-  if (unit === "days") return `${formatNumber(value, 0)} days`;
+  if (unit === "days") return `${formatNumber(value, 0)} ${t("days")}`;
   return `${formatNumber(value, 2)}×`;
 }
 
 export function formatChange(change: number | null, unit: "x" | "%" | "days"): string {
   if (change === null) return "";
   const sign = change > 0 ? "+" : "";
-  if (unit === "%") return `${sign}${formatNumber(change, 1)} pp`;
-  if (unit === "days") return `${sign}${formatNumber(change, 0)} days`;
+  if (unit === "%") return `${sign}${formatNumber(change, 1)} ${t("pp")}`;
+  if (unit === "days") return `${sign}${formatNumber(change, 0)} ${t("days")}`;
   return `${sign}${formatNumber(change, 2)}`;
 }
 
