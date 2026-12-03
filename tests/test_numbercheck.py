@@ -50,6 +50,24 @@ def test_numbers_that_are_in_the_data_pass(text):
     assert result["numbers_found"] >= 1
 
 
+def test_the_change_of_a_ratio_in_percent_is_the_one_of_the_input():
+    """CIPW-74: "fell by 20.4 %" for a current ratio of 2.9858 -> 2.3956 is wrong, 19.8 % is in the input."""
+    data = {
+        **DATA,
+        "ratios": [{"key": "current_ratio", "unit": "x", "current": {"value": 2.3956}, "prior": {"value": 2.9858},
+                    "change": -0.5902, "change_pct": -19.8}],
+    }  # fmt: skip
+    assert check_numbers(_report("The current ratio fell by 19.8 % to 2.40."), data)["unverified"] == []
+    assert check_numbers(_report("The current ratio fell by 20.4 % to 2.40."), data)["unverified"] == ["20.4"]
+
+
+def test_an_amount_rounded_as_the_model_reads_it_passes():
+    """CIPW-74: the model reads 2 000 000 for cash of 1 998 000; "2.00 million" holds, "1.99 million" does not."""
+    data = {**DATA, "key_figures": {"cash": {"current": 524_000.0, "prior": 1_998_000.0, "change_pct": -73.8}}}
+    assert check_numbers(_report("Cash of 524 000 CZK (prior year 2.00 million CZK)."), data)["unverified"] == []
+    assert check_numbers(_report("Cash of 524 000 CZK (prior year 1.99 million CZK)."), data)["unverified"] == ["1.99"]
+
+
 def test_a_number_that_is_not_in_the_data_is_listed_as_printed():
     result = check_numbers(_report("Assets 29.46 billion, equity ratio 83,4 % and a loss of 12 345 million."), DATA)
     assert result["passed"] is False and result["unverified"] == ["83,4", "12 345"]

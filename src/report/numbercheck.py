@@ -127,6 +127,7 @@ def _buckets(data: dict[str, Any], allowed: Iterable[float]) -> tuple[Known, Kno
     for figure in (data.get("key_figures") or {}).values():
         _numeric(figure.get("change_pct"), percents)
     for ratio in data.get("ratios") or []:
+        _numeric(ratio.get("change_pct"), percents)  # in percent of the prior value, every unit (CIPW-74)
         if ratio.get("unit") == "%":
             for period in ("current", "prior"):
                 _numeric((ratio.get(period) or {}).get("value"), percents)

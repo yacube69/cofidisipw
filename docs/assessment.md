@@ -89,7 +89,7 @@ the accounting checks. The recommendation is indicative; the decision stays with
 until Cofidis names its own criteria; changing it needs no new model call (the recommendation is added to saved answers).
 It is `AssessmentReport.recommendation` (optional, filled by the code, not asked of the model).
 
-**Languages (10 Nov): written once, then translated.** The report is written in English (prompt `assessment_v9.md`);
+**Languages (10 Nov): written once, then translated.** The report is written in English (prompt `assessment_v10.md`);
 another language (`report.language` or `--language cs`) is the **translation of that English report**
 (`prompts/translation_v6.md`, `generate.translate_report`), so every language says the same. Writing each language
 from scratch was tried on Skyport and gave different risks in English and Czech. The code checks the translation: the
@@ -116,7 +116,7 @@ answers already saved cost no call. It is the report page laid out for reading (
 colour for each risk rating, tables with a dark header, header and page number); text, numbers, tables, rating and
 recommendation are those of the page, and the review checklist is left out. Needs `python-docx` (in `requirements.txt`).
 
-## Prompt (`prompts/assessment_v9.md`, v1 to v8 kept)
+## Prompt (`prompts/assessment_v10.md`, v1 to v9 kept)
 
 System prompt for the LLM: experienced credit analyst, only numbers from the input, exact values with their year,
 no speculation, nothing built on flagged values, no industry comparison without benchmarks, rating copied from the
@@ -153,6 +153,15 @@ with every model of `bankruptcy.MODELS`, and every ratio carries its traffic lig
 the number format with letters for the digits, so a model cannot copy a figure from them.
 v9 (26 Nov, CIPW-46) adds one rule: `company.amounts_in` names the currency of all amounts; when it is not CZK the model
 writes that currency instead of CZK/Kč and says in the data quality note that the statements are not in Czech crowns.
+v10 (3 Dec, CIPW-74) keeps the text of v9 and changes the input, not the rules: what failed on Mistral (CIPW-72) were
+numbers the model had to compute itself, so the code now gives them. Every ratio has `change_pct`, its change in
+percent of the prior value (`null` when a year is missing or the value crosses zero; the model wrote "fell by 20.4 %"
+for 2.9858 -> 2.3956, which is 19.8 %), and the number check accepts it. The amounts of the key figures reach the
+model rounded as rule 3 writes them (`inputs.amount_as_written`: a million or more to two decimals of a million, a
+billion or more to two decimals of a billion, half up; the model wrote "1.99 million" for 1 998 000). Rules 1 and 9
+and the description of the input point to `change_pct`. The v10 of CIPW-68 (a new text, tried on Mistral in CIPW-69,
+13 of 15 verified on the first try against 15 of 15 with v9) was never merged; nothing of its text is here. v10 has
+not yet run on Mistral: the next test with the key compares it with the runs of CIPW-19 and CIPW-72.
 To compare versions:
 `python scripts/generate_reports.py <file> --prompt assessment_v2.md`.
 

@@ -338,7 +338,7 @@ def test_a_model_removed_from_models_does_not_break_the_input():
 
 def test_the_prompt_the_pipeline_records_exists_and_has_its_placeholder():
     text = generate.PROMPT_PATH.read_text(encoding="utf-8")
-    assert generate.PROMPT_PATH.name == "assessment_v9.md" and text.count("{{LANGUAGE}}") == 2
+    assert generate.PROMPT_PATH.name == "assessment_v10.md" and text.count("{{LANGUAGE}}") == 2
     for section in ("key_figures", "ratios", "bankruptcy", "benchmarks", "validation", "data_quality", "rating"):
         assert f"`{section}`" in text
 
@@ -415,6 +415,53 @@ def test_the_benchmarks_and_probabilities_the_model_reads_are_rounded_too():
     assert model["benchmarks"]["ratios"]["roe"] == {"value": 17.0, "prior_value": 12.3, "light": "green"}
     assert model["benchmarks"]["industry_benchmarks"]["roe"]["value"] == 1.0
     assert data["ratios"][0]["current"]["value"] == 16.9534  # a copy
+
+
+def test_every_ratio_has_its_change_in_percent_of_the_prior_value():
+    """CIPW-74: the prompt compares every ratio with the prior year in percent; without it in the input the model
+    computed it and wrote "fell by 20.4 %" for 2.9858 -> 2.3956 (19.8 %)."""
+    from src.report.inputs import _ratio_change_pct
+
+    assert _ratio_change_pct(2.3956, 2.9858) == -19.8
+    assert _ratio_change_pct(-5.0, 4.0) is None and _ratio_change_pct(3.0, -1.0) is None  # across zero
+    assert _ratio_change_pct(1.0, 0.0) is None and _ratio_change_pct(None, 1.0) is None
+    assert _ratio_change_pct(-2.0, -4.0) == 50.0  # two losses: the change of the value, like the key figures
+    data = _input()
+    for ratio in data["ratios"]:
+        current, prior = ratio["current"]["value"], ratio["prior"]["value"]
+        assert "change_pct" in ratio
+        if current is not None and prior and current * prior > 0:
+            assert ratio["change_pct"] == round((current - prior) / abs(prior) * 100, 1)
+
+
+def test_amounts_reach_the_model_as_the_report_writes_them():
+    """CIPW-74: given 1 998 000 the model wrote "1.99 million"; given 2 000 000 it has nothing to round."""
+    from src.report.inputs import amount_as_written, for_model
+
+    assert amount_as_written(1_998_000.0) == 2_000_000.0
+    assert amount_as_written(1_985_000.0) == 1_990_000.0  # half up, not to the even
+    assert amount_as_written(-15_485_000.0) == -15_490_000.0
+    assert amount_as_written(29_456_789_000.0) == 29_460_000_000.0
+    assert amount_as_written(524_000.0) == 524_000.0 and amount_as_written(999_999.0) == 999_999.0
+    assert amount_as_written(None) is None and amount_as_written(True) is True
+    data = {"key_figures": {"cash": {"current": 524_000.0, "prior": 1_998_000.0, "change_pct": -73.8}}}
+    model = for_model(data)
+    assert model["key_figures"]["cash"] == {"current": 524_000.0, "prior": 2_000_000.0, "change_pct": -73.8}
+    assert data["key_figures"]["cash"]["prior"] == 1_998_000.0  # the number check keeps the exact value
+
+
+def test_prompt_v10_is_v9_with_the_changes_of_the_input():
+    """CIPW-74: v9 wrote 15 of 15 reports verified on the first try; v10 keeps its rules, points to the new fields."""
+
+    def body(path: Path) -> list[str]:  # the text below the header, which the model reads
+        return path.read_text(encoding="utf-8").partition("\n---\n")[2].splitlines()
+
+    v9, v10 = body(generate.PROMPT_PATH.with_name("assessment_v9.md")), body(generate.PROMPT_PATH)
+    text = "\n".join(v10)
+    assert text.count("`change_pct`") >= 4 and "already rounded as rule 3 writes them" in text
+    assert len([line for line in v10 if line not in v9]) <= 12  # the rest of the text is v9 word for word
+    for rule in (2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13):
+        assert next(line for line in v9 if line.startswith(f"{rule}. ")) in v10
 
 
 def test_user_message_carries_the_input_and_the_rule_rating():

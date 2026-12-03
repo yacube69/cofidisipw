@@ -1,6 +1,6 @@
 """The AI assessment call (CIPW-16): assessment input -> LLM -> `AssessmentReport`.
 
-The LLM gets the prompt `prompts/assessment_v9.md` as system prompt and, as user message, the assessment input
+The LLM gets the prompt `prompts/assessment_v10.md` as system prompt and, as user message, the assessment input
 (`build_assessment_input`) plus the rating decided by the rules (`rate`). It answers with one JSON object, validated
 with Pydantic. The rating is not the model's: if it differs from the rule's, the rule's value and reasoning are
 written back and a warning says so (rating approach A of the ticket, still a proposal until the team decides).
@@ -34,7 +34,7 @@ from src.settings import Settings, get_settings
 from src.version import file_version
 
 ROOT = Path(__file__).resolve().parents[2]
-PROMPT_PATH = ROOT / "prompts" / "assessment_v9.md"
+PROMPT_PATH = ROOT / "prompts" / "assessment_v10.md"
 TRANSLATION_PROMPT_PATH = ROOT / "prompts" / "translation_v6.md"
 DEFAULT_LANGUAGE = "en"
 MAX_TOKENS = 4000

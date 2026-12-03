@@ -11,6 +11,7 @@ Mock data never gets in: benchmarks from a stub stage are left out and said to b
 from __future__ import annotations
 
 import copy
+import math
 from typing import Any
 
 from src.ratios.bankruptcy import BankruptcyReport
@@ -84,6 +85,15 @@ def _key_figures(fs: FinancialStatements) -> dict[str, Any]:
     return out
 
 
+def _ratio_change_pct(current: float | None, prior: float | None) -> float | None:
+    """The change of a ratio in percent of its prior value (CIPW-74); None across zero, where a percentage has no
+    meaning (prompt rule 9). The prompt compares every ratio with the prior year in percent: without this the
+    model computed it, and wrote "fell by 20.4 %" for 2.9858 -> 2.3956 (19.8 %)."""
+    if current is None or prior is None or current * prior < 0:
+        return None
+    return _change_pct(current, prior)
+
+
 def _ratio_value(v: RatioValue) -> dict[str, Any]:
     return {"value": v.value, "flag": v.flag, "reason": v.reason}
 
@@ -114,6 +124,7 @@ def _ratios(report: RatioReport, benchmarks: dict[str, Any] | None = None) -> li
                 "current": _ratio_value(r.current),
                 "prior": _ratio_value(r.prior),
                 "change": None if change is None else round(change, 4),
+                "change_pct": _ratio_change_pct(r.current.value, r.prior.value),
                 "light": stored[r.key] if r.key in stored else light(r.key, r.current.value, r.current.flag),
             }
         )
@@ -269,13 +280,31 @@ def _rounded(value: Any, places: int) -> Any:
     return round(value, places) if isinstance(value, (int, float)) and not isinstance(value, bool) else value
 
 
+def amount_as_written(value: Any) -> Any:
+    """An amount rounded as rule 3 of the prompt writes it (CIPW-74): a billion or more to two decimals of a billion,
+    a million or more to two decimals of a million, half up; below a million as it is. The model rounded 1 998 000
+    itself to "1.99 million"; given 2 000 000 it writes "2.00 million"."""
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return value
+    step = 1e7 if abs(value) >= 1e9 else 1e4 if abs(value) >= 1e6 else None
+    if step is None:
+        return value
+    rounded = math.floor(abs(value) / step + 0.5) * step
+    return float(math.copysign(rounded, value))
+
+
 def for_model(data: dict[str, Any]) -> dict[str, Any]:
     """The assessment input as the model reads it (CIPW-72): the ratios, their changes, the bankruptcy scores and
     probabilities and the benchmarks rounded to the decimals the report writes (`DECIMALS`; scores 2; probabilities
     to a tenth of a percent; MPO values in percent 1). With four decimals in its input the model wrote "16.95 %"
-    where the prompt asks for "17.0 %". The rating rules and the number check keep reading the exact values of
-    `data`, which is not changed: a number rounded from the input still passes the check."""
+    where the prompt asks for "17.0 %". The amounts of the key figures are rounded as rule 3 writes them
+    (`amount_as_written`, CIPW-74). The rating rules and the number check keep reading the exact values of `data`,
+    which is not changed: a number rounded from the input still passes the check."""
     out = copy.deepcopy(data)
+    for figure in (out.get("key_figures") or {}).values():
+        if isinstance(figure, dict):
+            for period in ("current", "prior"):
+                figure[period] = amount_as_written(figure.get(period))
     places_of: dict[str, int] = {}
     for ratio in out.get("ratios") or []:
         places = DECIMALS.get(ratio.get("unit"))

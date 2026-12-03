@@ -26,6 +26,7 @@ What changed for the people who use Fides, one section per version. The version 
   - **The company name is checked.** A report once wrote "Morxfi Štětí a.s." for "Mondi Štětí a.s.". A company name with a legal form must now be the one of the statement. Otherwise the report is written once more, like one with a number that is not in the data. A translation that changes the name is refused. A name that stays wrong is named in the case file, in the PDF report and in the warnings.
   - **Percentages with one decimal.** The model now reads the ratios, scores and benchmarks rounded the way the report writes them, so it no longer writes "4,97 %" where "5 %" is meant. The rules and the number check keep the exact values.
   - **Czech grammar:** translation prompt v6 asks for the case after a preposition ("při výsledku hospodaření a vlastním kapitálu") and for the company name letter for letter.
+  - **Changes computed by the code, not by the model** (CIPW-74, assessment prompt v10). The model now gets the change of every ratio in percent, and the amounts already rounded the way the report writes them. On Mistral it once wrote "fell by 20.4 %" for a fall of 19.8 % and "1.99 million" for 1 998 000; the report was then written again. The text of the prompt is that of v9, which wrote all 15 test reports with every number verified on the first try.
   - **No answer in time:** when Mistral does not answer within `llm.timeout`, the question is asked once more (`llm.timeout_retries`), before the rule-based text stands in.
 
 ### Delivery
