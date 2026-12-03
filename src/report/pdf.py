@@ -88,6 +88,7 @@ LABELS = {
         "pages": "Strany výkazů v PDF: rozvaha {bs}, výsledovka {is_}.",
         "numbers_ok": "Všechna čísla v textu hodnocení odpovídají datům výkazu.",
         "numbers_bad": "Čísla v textu, která neodpovídají datům: {numbers}.",
+        "names_bad": "Název společnosti v textu, který neodpovídá výkazu: {names}.",
         "how": "Čísla v tabulkách pocházejí přímo z výkazu. Text hodnocení napsala AI pouze z těchto čísel.",
         "how_rules": "Čísla v tabulkách pocházejí přímo z výkazu. Text hodnocení sestavila pevná pravidla z těchto "
         "čísel (AI model nebyl připojen).",
@@ -167,6 +168,7 @@ LABELS = {
         "pages": "Statement pages in the PDF: balance sheet {bs}, income statement {is_}.",
         "numbers_ok": "Every number in the assessment text matches the statement data.",
         "numbers_bad": "Numbers in the text that do not match the data: {numbers}.",
+        "names_bad": "A company name in the text that is not the one of the statement: {names}.",
         "how": "The numbers in the tables come straight from the statements. The AI wrote the assessment text from "
         "these numbers only.",
         "how_rules": "The numbers in the tables come straight from the statements. Fixed rules built the assessment "
@@ -468,6 +470,8 @@ def _data_quality(result: Result, t: dict, s: Settings) -> str:
         unverified = check.get("unverified") or []
         bad = t["numbers_bad"].format(numbers=", ".join(map(str, unverified)))
         lines.append(bad if unverified else t["numbers_ok"])
+        if names := check.get("names") or []:  # CIPW-72
+            lines.append(t["names_bad"].format(names=", ".join(names)))
     note = report.get("data_quality_note")
     how = "how_rules" if report.get("source") == "rules" else "how"
     return (

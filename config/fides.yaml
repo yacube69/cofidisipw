@@ -57,6 +57,7 @@ llm:
   url: https://api.mistral.ai/v1   # or e.g. http://llm.internal:8000/v1 (vLLM), which may need no key
   model: mistral-medium-3.5        # the model Cofidis uses internally
   timeout: 120                     # seconds for one answer
+  timeout_retries: 1               # asked once more when no answer came in time
   price_in_per_mtok: 0             # USD per million tokens, for the cost in the result; 0 = not counted
   price_out_per_mtok: 0
   max_cost_usd: 0.50               # upper limit for one AI report

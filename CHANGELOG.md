@@ -17,6 +17,11 @@ What changed for the people who use Fides, one section per version. The version 
 ### Analysis
 
 - **A translated report always has the numbers of the English one** (CIPW-67). A translation that changes a number is refused, and the English report is shown with the reason. The examples of the translation prompt (v5) no longer have figures a model could copy. This fixes the known issue of 1.0.0.
+- **Findings of the test on Mistral** (CIPW-72, test of CIPW-69):
+  - **The company name is checked.** A report once wrote "Morxfi Štětí a.s." for "Mondi Štětí a.s.". A company name with a legal form must now be the one of the statement. Otherwise the report is written once more, like one with a number that is not in the data. A translation that changes the name is refused. A name that stays wrong is named in the case file, in the PDF report and in the warnings.
+  - **Percentages with one decimal.** The model now reads the ratios, scores and benchmarks rounded the way the report writes them, so it no longer writes "4,97 %" where "5 %" is meant. The rules and the number check keep the exact values.
+  - **Czech grammar:** translation prompt v6 asks for the case after a preposition ("při výsledku hospodaření a vlastním kapitálu") and for the company name letter for letter.
+  - **No answer in time:** when Mistral does not answer within `llm.timeout`, the question is asked once more (`llm.timeout_retries`), before the rule-based text stands in.
 
 ### Delivery
 

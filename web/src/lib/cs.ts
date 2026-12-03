@@ -188,6 +188,8 @@ export const CS: Record<string, string> = {
   "{n} numbers compared with the values and ratios": "Čísel porovnaných s hodnotami a ukazateli: {n}",
   ", {n} could not be traced.": ", {n} nešlo dohledat.",
   ", all of them match.": ", všechna sedí.",
+  "Company name to check": "Název společnosti k ověření",
+  "The text names {names}, which is not the company of the statement.": "Text uvádí {names}, což není společnost z výkazu.",
 
   // ------------------------------------------------------------------------------------------------ charts and gauges
   "bn Kč": "mld. Kč",

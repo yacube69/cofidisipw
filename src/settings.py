@@ -126,6 +126,9 @@ class LlmSettings(BaseModel):
     model: str = Field("mistral-medium-3.5", description="Default: the model Cofidis uses internally.")
     timeout: float = Field(120.0, gt=0, description="Seconds to wait for one answer.")
     max_retries: int = Field(4, ge=0, description="Retries when the service is busy (HTTP 429 or 503).")
+    timeout_retries: int = Field(
+        1, ge=0, description="Times the same question is asked again when no answer came within the timeout."
+    )
     price_in_per_mtok: float = Field(0.0, ge=0, description="USD per million input tokens; 0 = cost not counted.")
     price_out_per_mtok: float = Field(0.0, ge=0, description="USD per million output tokens.")
     max_cost_usd: float = Field(

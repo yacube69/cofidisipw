@@ -7,7 +7,9 @@ the address, the model, the timeout and the token prices; the key comes from MIS
     reply = ask_json(system_prompt, user_message)    # -> Reply(data: dict, usage: LLMUsage, model: str)
 
 The answer must be one JSON object (`response_format: json_object`). The HTTP client, which waits and retries when
-the service is busy (429, 503), is the one of the vision baseline (src/extraction/vision.py). Without a model
+the service is busy (429, 503), is the one of the vision baseline (src/extraction/vision.py). When no answer comes
+within `llm.timeout`, the question is asked again `llm.timeout_retries` times (CIPW-72: one run of the test on
+Mistral waited in vain once and passed the second time). Without a model
 (offline mode, no key) the call is refused, and the pipeline uses the rule-based assessment instead (CIPW-55).
 """
 
@@ -78,12 +80,22 @@ def ask_json(
         "max_tokens": max_tokens,
         "response_format": {"type": "json_object"},
     }
-    try:
-        answer = (chat or client(settings)).chat(payload)
-    except ApiError as exc:
-        raise LlmError(f"{settings.llm.model} at {settings.llm.url}: {exc}") from exc
-    except httpx.HTTPError as exc:  # timeout, connection refused, unknown host
-        raise LlmError(f"{settings.llm.url} not reachable ({type(exc).__name__})") from exc
+    http = chat or client(settings)
+    for attempt in range(settings.llm.timeout_retries + 1):
+        try:
+            answer = http.chat(payload)
+            break
+        except ApiError as exc:
+            raise LlmError(f"{settings.llm.model} at {settings.llm.url}: {exc}") from exc
+        except httpx.TimeoutException as exc:  # no answer in time: once more (CIPW-72), then the rule-based text
+            if attempt < settings.llm.timeout_retries:
+                continue
+            raise LlmError(
+                f"{settings.llm.url} gave no answer within {settings.llm.timeout:g} s "
+                f"({attempt + 1}x, {type(exc).__name__})"
+            ) from exc
+        except httpx.HTTPError as exc:  # connection refused, unknown host
+            raise LlmError(f"{settings.llm.url} not reachable ({type(exc).__name__})") from exc
     try:
         choice = answer["choices"][0]
         if choice.get("finish_reason") == "length":

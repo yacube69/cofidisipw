@@ -343,13 +343,19 @@ function Assessment({ result }: { result: ResultView }) {
       </div>
       {check && (
         <p>
-          <Status tone={check.passed ? "ok" : "bad"}>{check.passed ? t("Every number in the text was traced") : t("Numbers in the text to verify")}</Status>{" "}
+          <Status tone={check.unverified.length ? "bad" : "ok"}>{check.unverified.length ? t("Numbers in the text to verify") : t("Every number in the text was traced")}</Status>{" "}
           <span className="muted">
             {t("{n} numbers compared with the values and ratios", { n: check.numbers_found })}
             {check.unverified.length ? t(", {n} could not be traced.", { n: check.unverified.length }) : t(", all of them match.")}
           </span>
         </p>
       )}
+      {check?.names?.length ? (
+        <p>
+          <Status tone="bad">{t("Company name to check")}</Status>{" "}
+          <span className="muted">{t("The text names {names}, which is not the company of the statement.", { names: check.names.join(", ") })}</span>
+        </p>
+      ) : null}
     </section>
   );
 }

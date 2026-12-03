@@ -169,6 +169,7 @@ export interface NumberCheck {
   mock?: boolean;
   numbers_found: number;
   unverified: unknown[];
+  names?: string[]; // company names with a legal form that are not the statement's (CIPW-72)
   passed: boolean;
 }
 

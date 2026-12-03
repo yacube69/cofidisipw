@@ -10,6 +10,7 @@ Mock data never gets in: benchmarks from a stub stage are left out and said to b
 
 from __future__ import annotations
 
+import copy
 from typing import Any
 
 from src.ratios.bankruptcy import BankruptcyReport
@@ -21,6 +22,7 @@ from src.schema import FinancialStatements
 from src.validation.models import ValidationReport
 
 MAX_LISTED = 15  # values flagged for review named one by one; the count says the rest
+DECIMALS = {"%": 1, "x": 2, "days": 1}  # what the model reads of a ratio: the decimals rule 3 of the prompt writes
 
 KEY_FIGURES: list[tuple[str, str]] = [
     ("total_assets", "Total assets"),
@@ -261,3 +263,41 @@ def assessment_input_from_result(result: Result) -> dict[str, Any]:
         result.bankruptcy,  # type: ignore[arg-type]
         benchmarks,
     )
+
+
+def _rounded(value: Any, places: int) -> Any:
+    return round(value, places) if isinstance(value, (int, float)) and not isinstance(value, bool) else value
+
+
+def for_model(data: dict[str, Any]) -> dict[str, Any]:
+    """The assessment input as the model reads it (CIPW-72): the ratios, their changes, the bankruptcy scores and
+    probabilities and the benchmarks rounded to the decimals the report writes (`DECIMALS`; scores 2; probabilities
+    to a tenth of a percent; MPO values in percent 1). With four decimals in its input the model wrote "16.95 %"
+    where the prompt asks for "17.0 %". The rating rules and the number check keep reading the exact values of
+    `data`, which is not changed: a number rounded from the input still passes the check."""
+    out = copy.deepcopy(data)
+    places_of: dict[str, int] = {}
+    for ratio in out.get("ratios") or []:
+        places = DECIMALS.get(ratio.get("unit"))
+        if places is None:
+            continue
+        places_of[ratio.get("key")] = places
+        for period in ("current", "prior"):
+            if isinstance(ratio.get(period), dict):
+                ratio[period]["value"] = _rounded(ratio[period].get("value"), places)
+        ratio["change"] = _rounded(ratio.get("change"), places)
+    for model in out.get("bankruptcy") or []:
+        for period in ("current", "prior"):
+            if isinstance(model.get(period), dict):
+                model[period]["score"] = _rounded(model[period].get("score"), 2)
+                model[period]["probability"] = _rounded(model[period].get("probability"), 3)
+    benchmarks = out.get("benchmarks") or {}
+    for key, item in (benchmarks.get("ratios") or {}).items():
+        if isinstance(item, dict) and key in places_of:
+            for name in ("value", "prior_value"):
+                if name in item:
+                    item[name] = _rounded(item[name], places_of[key])
+    for item in (benchmarks.get("industry_benchmarks") or {}).values():
+        if isinstance(item, dict) and str(item.get("unit")).startswith("percent"):
+            item["value"] = _rounded(item.get("value"), 1)
+    return out

@@ -19,10 +19,19 @@ Whole numbers from 0 to 60 without a % sign, a scale word or a currency (counts,
 years around the period are always allowed. The sign counts: a loss is not a profit (see `_sign_ok` for what is
 checked and what is not). The check says what it found; it never changes the report.
 
+**Company names (CIPW-72).** A model once wrote "Morxfi Štětí a.s." for "Mondi Štětí a.s.". A name with a legal form
+("a.s.", "s.r.o.", "spol. s r.o.", "v.o.s.", "k.s.", "z.s.", "SE") must be the company's name of the input
+(`company.name`, without regard to case, commas, the spaces inside the legal form or its last full stop, and in any
+Czech case: "České spořitelny, a.s." for "Česká spořitelna, a.s."), or a name that the texts of the input write with
+that legal form. A shortened name is a different name: "Mondi a.s." is not "Mondi Štětí a.s.". A name written without
+a legal form is not checked.
+
 `check_numbers` returns `numbers_found`, `unverified` (the numbers as printed, each once) and `passed`: the app and the
-tests read these. `check_report` returns the same and adds `flagged` (every place of a number that is not in the data:
-the field of the report, the number as printed, its position in the text of the field and the words around it, for
-the highlighting in the app, CIPW-18) and `status` ("ok" or "contains_unverified_numbers").
+tests read these. `check_report` returns the same and adds `names` (the company names that are not the input's, as
+printed, each once), `flagged` (every place of a number that is not in the data or of a wrong name: the field of the
+report, the text as printed, its position in the text of the field, the words around it and its `kind`, "number" or
+"name", for the highlighting in the app, CIPW-18) and `status` ("ok", "contains_unverified_numbers", or
+"contains_unverified_names" when only names are wrong). `passed` is false when a number or a name is flagged.
 
 `run_with_retry` is the second half of CIPW-17: when numbers are flagged, the report is written once more, with a note
 (`retry_note`) naming them; the better of the two reports stays. The pipeline (`stage_report`) calls it.
@@ -47,6 +56,15 @@ _CURRENCY = re.compile(r"\s*(?:CZK|Kč|Kc|korun\w*)", re.I)
 _PERCENT = re.compile(r"\s*(?:%|per ?cent|procent\w*)", re.I)
 STATUS_OK = "ok"
 STATUS_UNVERIFIED = "contains_unverified_numbers"
+STATUS_NAMES = "contains_unverified_names"
+
+# the legal form after a Czech company name, its last full stop optional (the parser cuts it off the name: "Testovací
+# firma s.r.o"); "SE" only in capitals ("se" is a Czech word)
+_LEGAL_FORM = re.compile(
+    r"(?<![\w.])(?:(?i:spol\.\s?s\s?r\.\s?o|s\.\s?r\.\s?o|a\.\s?s|v\.\s?o\.\s?s|k\.\s?s|z\.\s?s)\.?|SE)(?!\w)"
+)
+_SENTENCE_END = re.compile(r"[.!?:;]$")
+_OPENING = "(\"'„“‚‘«»"  # quotes and brackets in front of a name
 SMALL_WHOLE = range(0, 61)  # counts of ratios, days of a date, "3 of 4 checks": not data of the input
 
 # words around a number that say it is negative (or a fall); a negative figure printed without a minus needs one
@@ -239,7 +257,8 @@ def _scan(report: dict[str, Any], data: dict[str, Any], allowed: Iterable[float]
                 start = match.start() + len(raw) - len(raw.lstrip())
                 stop = start + len(token)
                 context = text[max(0, start - _CONTEXT) : stop + _CONTEXT]  # the words around it, for the note
-                flagged.append({"field": name, "text": token, "start": start, "end": stop, "context": context})
+                flagged.append({"field": name, "text": token, "start": start, "end": stop, "context": context,
+                                "kind": "number"})  # fmt: skip
     return found, flagged
 
 
@@ -249,21 +268,28 @@ def check_report(report: Any, data: dict[str, Any], allowed: Iterable[float] = (
     if hasattr(report, "model_dump"):
         report = report.model_dump(mode="json")
     found, flagged = _scan(report, data, allowed)
+    names = name_flags(report, data)
     unverified = list(dict.fromkeys(item["text"] for item in flagged))
     return {
         "numbers_found": found,
         "unverified": unverified,
-        "passed": not unverified,
-        "flagged": flagged,
-        "status": STATUS_UNVERIFIED if flagged else STATUS_OK,
+        "names": list(dict.fromkeys(item["text"] for item in names)),
+        "passed": not flagged and not names,
+        "flagged": sorted(flagged + names, key=lambda item: (_order(report, item["field"]), item["start"])),
+        "status": STATUS_UNVERIFIED if flagged else STATUS_NAMES if names else STATUS_OK,
     }
+
+
+def _order(report: dict[str, Any], field_name: str) -> int:
+    return [name for name, _ in _fields(report)].index(field_name)
 
 
 def check_numbers(report: Any, data: dict[str, Any], allowed: Iterable[float] = ()) -> dict[str, Any]:
     """`{"numbers_found": n, "unverified": [numbers as printed], "passed": bool}` for a report and its input.
     `allowed`: numbers of the settings the text may repeat (the worsening limit of the prompt, in %)."""
     result = check_report(report, data, allowed)
-    return {key: result[key] for key in ("numbers_found", "unverified", "passed")}
+    return {"numbers_found": result["numbers_found"], "unverified": result["unverified"],
+            "passed": not result["unverified"]}  # fmt: skip
 
 
 def _has_unit(after: str) -> bool:
@@ -300,24 +326,120 @@ def _verified(
     return signs is not None and _sign_ok(signs, negative, before, after, amount=False, wide=wide)
 
 
+# ------------------------------------------------------------------------------------------------ company names
+
+
+def _norm_name(text: str) -> str:
+    """A name compared without case, commas, quotes or the spaces inside a legal form ("a. s." is "a.s.")."""
+    text = re.sub(r"[  ]", " ", text).casefold()
+    text = re.sub(r"[,\"'„“‚‘«»()]", " ", text)
+    text = re.sub(r"(?<=\b\w)\.\s+(?=\w\b)", ".", text)  # a. s. -> a.s., s. r. o. -> s.r.o.
+    return " ".join(text.split()).rstrip(".")  # with or without the last full stop
+
+
+def _same_word(written: str, word: str) -> bool:
+    """The word of the name, also in another Czech case ("České pošty" for "Česká pošta"): a word of 4 letters or more
+    may change its last 2 letters and its length by 2 at most. "Morxfi" is not "Mondi"."""
+    if written == word:
+        return True
+    return len(word) >= 4 and abs(len(written) - len(word)) <= 2 and written.startswith(word[:-2])
+
+
+def _same_name(written: str, base: str) -> bool:
+    words, base_words = _norm_name(written).split(), base.split()
+    return len(words) == len(base_words) and all(map(_same_word, words, base_words))
+
+
+def _strings(obj: Any) -> list[str]:
+    if isinstance(obj, str):
+        return [obj]
+    if isinstance(obj, dict):
+        return [s for value in obj.values() for s in _strings(value)]
+    if isinstance(obj, list):
+        return [s for value in obj for s in _strings(value)]
+    return []
+
+
+def _base(name: str) -> str:
+    """A name without its legal form: "Mondi Štětí, a.s." -> "Mondi Štětí"."""
+    forms = list(_LEGAL_FORM.finditer(name))
+    return (name[: forms[-1].start()] if forms else name).strip().rstrip(",").strip()
+
+
+def _ends_with_form(text: str) -> bool:
+    forms = list(_LEGAL_FORM.finditer(text.rstrip()))
+    return bool(forms) and forms[-1].end() == len(text.rstrip())
+
+
+def _name_before(text: str, form_start: int, words_wanted: int) -> int | None:
+    """Where the name in front of a legal form starts, when it has `words_wanted` words; never across the end of a
+    sentence and without the quotes in front of it. None when only quotes are there."""
+    words = list(re.finditer(r"\S+", text[:form_start]))[-words_wanted:]
+    while len(words) > 1 and _SENTENCE_END.search(words[0].group(0)):
+        words = words[1:]
+    if not words:
+        return None
+    first = words[0].group(0)
+    start = words[0].start() + len(first) - len(first.lstrip(_OPENING))
+    return start if start < form_start else None
+
+
+def name_flags(report: Any, data: dict[str, Any]) -> list[dict[str, Any]]:
+    """The places of the company names with a legal form that are not the input's (see the module's docstring).
+    Nothing is checked when the input has no company name."""
+    if hasattr(report, "model_dump"):
+        report = report.model_dump(mode="json")
+    company = _base(str((data.get("company") or {}).get("name") or ""))
+    if not company:
+        return []
+    # the company's name, and any other short text of the input that is a name ending with a legal form
+    others = [s for s in _strings(data) if len(s.split()) <= 8 and _ends_with_form(s)]
+    bases = [_norm_name(company), *(_norm_name(_base(s)) for s in others if _base(s))]
+    flagged = []
+    for field_name, text in _fields(report):
+        for form in _LEGAL_FORM.finditer(text):
+            starts = [_name_before(text, form.start(), len(base.split())) for base in bases]
+            pairs = zip(starts, bases, strict=True)
+            if any(s is not None and _same_name(text[s : form.start()], base) for s, base in pairs):
+                continue
+            start = starts[0]
+            if start is None:
+                continue
+            context = text[max(0, start - _CONTEXT) : form.end() + _CONTEXT]
+            flagged.append({"field": field_name, "text": text[start : form.end()], "start": start, "end": form.end(),
+                            "context": context, "kind": "name"})  # fmt: skip
+    return flagged
+
+
 # ------------------------------------------------------------------------------------------------ the retry
 
 MAX_NAMED = 10  # numbers named one by one in the note of the second request
 
 
+def _named(items: list[dict[str, Any]]) -> str:
+    named = "; ".join(f"{i['text']!r} (in {i['field']}: \"...{i['context']}...\")" for i in items[:MAX_NAMED])
+    more = len(items) - MAX_NAMED
+    return named + (f"; and {more} more" if more > 0 else "")
+
+
 def retry_note(check: dict[str, Any]) -> str:
-    """The note that goes to the model with the second request: which numbers are not in the data."""
-    named = "; ".join(
-        f"{item['text']!r} (in {item['field']}: \"...{item['context']}...\")" for item in check["flagged"][:MAX_NAMED]
-    )
-    more = len(check["flagged"]) - MAX_NAMED
-    if more > 0:
-        named += f"; and {more} more"
-    return (
-        "Your previous answer contained numbers that are not in the input data: "
-        f"{named}. Write the report again. Use only numbers that appear in the input, as they are or rounded; "
-        "do not calculate new ones. Where the input has no figure, say it in words instead of giving a number."
-    )
+    """The note that goes to the model with the second request: which numbers are not in the data, and which company
+    names are not the input's."""
+    numbers = [item for item in check["flagged"] if item.get("kind", "number") == "number"]
+    names = [item for item in check["flagged"] if item.get("kind") == "name"]
+    parts = []
+    if numbers:
+        parts.append(
+            f"Your previous answer contained numbers that are not in the input data: {_named(numbers)}. "
+            "Use only numbers that appear in the input, as they are or rounded; do not calculate new ones. Where the "
+            "input has no figure, say it in words instead of giving a number."
+        )
+    if names:
+        parts.append(
+            f"Your previous answer wrote a company name that is not the one of the input: {_named(names)}. Write "
+            "the company's name exactly as `company.name` gives it, letter for letter."
+        )
+    return " ".join(parts) + " Write the report again."
 
 
 @dataclass
@@ -329,14 +451,15 @@ class Attempts:
     first_try_ok: bool | None  # no number flagged in the first report; None when the first call failed
     retried: bool
     first_run: Any  # the first report, also when the second one stays
-    first_unverified: list[str] = field(default_factory=list)  # what the first report had wrong
+    first_unverified: list[str] = field(default_factory=list)  # what the first report had wrong: numbers, names
 
 
 def run_with_retry(generate: Callable[[str | None], Any], check: Callable[[Any], dict[str, Any]]) -> Attempts:
-    """Write the report, check its numbers and, when some are flagged, write it once more with a note about them.
+    """Write the report, check its numbers and company names and, when some are flagged, write it once more with a
+    note about them.
 
     `generate(note)` returns a run with `.ok` and `.report` (`note` is None the first time); `check(run)` returns
-    the dict of `check_report`. The second report stays when it has no more flagged numbers than the first; a
+    the dict of `check_report`. The second report stays when it has no more flagged places than the first; a
     second call that fails leaves the first report, flagged. There is never a third call."""
     first = generate(None)
     if not getattr(first, "ok", False) or first.report is None:
@@ -344,9 +467,10 @@ def run_with_retry(generate: Callable[[str | None], Any], check: Callable[[Any],
     first_check = check(first)
     if not first_check["flagged"]:
         return Attempts(first, first_check, True, False, first)
+    wrong = first_check["unverified"] + first_check.get("names", [])
     second = generate(retry_note(first_check))
     if getattr(second, "ok", False) and second.report is not None:
         second_check = check(second)
         if len(second_check["flagged"]) <= len(first_check["flagged"]):
-            return Attempts(second, second_check, False, True, first, first_check["unverified"])
-    return Attempts(first, first_check, False, True, first, first_check["unverified"])
+            return Attempts(second, second_check, False, True, first, wrong)
+    return Attempts(first, first_check, False, True, first, wrong)

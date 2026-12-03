@@ -136,6 +136,31 @@ def test_numbers_that_stay_wrong_after_the_retry_are_marked_with_their_place(tin
     assert flag["field"] == "summary" and result.report["summary"][flag["start"] : flag["end"]] == "84.1"
 
 
+def test_a_wrong_company_name_makes_the_report_be_written_again_and_is_marked_if_it_stays(
+    tiny_pdf, monkeypatch, llm_settings
+):
+    """CIPW-72: a report on Mistral once had "Morxfi Štětí a.s." for "Mondi Štětí a.s."."""
+    llm_settings.report.language = "en"
+    ask = _Sequence(_answer("Testovací firma s.r.o. is small."), cost=0.01)
+    _connect(monkeypatch, llm_settings, ask)
+    assert run_pipeline(tiny_pdf).number_check["status"] == "ok"  # the name of the statement
+
+    ask = _Sequence(_answer("Testovaci forma s.r.o. is small."), _answer("Testovací firma s.r.o. is small."), cost=0.01)
+    _connect(monkeypatch, llm_settings, ask)
+    result = run_pipeline(tiny_pdf)
+    assert len(ask.calls) == 2 and "Testovaci forma s.r.o." in str(ask.calls[1]) and "company.name" in str(ask.calls[1])
+    check = result.number_check
+    assert check["passed"] and check["retried"] and check["first_unverified"] == ["Testovaci forma s.r.o."]
+
+    ask = _Sequence(_answer("Testovaci forma s.r.o. is small."), _answer("Testovaci forma s.r.o. is small."), cost=0.01)
+    _connect(monkeypatch, llm_settings, ask)
+    result = run_pipeline(tiny_pdf)
+    check = result.number_check
+    assert check["passed"] is False and check["status"] == "contains_unverified_names"
+    assert check["names"] == ["Testovaci forma s.r.o."] and check["unverified"] == []
+    assert "check_numbers: not the company of the statement: Testovaci forma s.r.o." in result.warnings
+
+
 def test_the_retry_counts_against_the_cost_cap_of_the_report(tiny_pdf, monkeypatch, llm_settings):
     llm_settings.llm.max_cost_usd = 0.50
     llm_settings.report.language = "en"

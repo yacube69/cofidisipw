@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from src.llm import LlmError, Reply, ask_json, cost_usd
+from src.report.inputs import for_model
 from src.report.models import AssessmentReport
 from src.report.rating import RatingConfig, RatingDecision, rate, rules_table
 from src.report.recommendation import RecommendationConfig, recommend
@@ -34,7 +35,7 @@ from src.version import file_version
 
 ROOT = Path(__file__).resolve().parents[2]
 PROMPT_PATH = ROOT / "prompts" / "assessment_v9.md"
-TRANSLATION_PROMPT_PATH = ROOT / "prompts" / "translation_v5.md"
+TRANSLATION_PROMPT_PATH = ROOT / "prompts" / "translation_v6.md"
 DEFAULT_LANGUAGE = "en"
 MAX_TOKENS = 4000
 NO_RATING_WORDS = ("none", "null", "")
@@ -142,10 +143,11 @@ def prompt_version(path: Path = PROMPT_PATH) -> str:
 
 
 def user_message(data: dict[str, Any], decision: RatingDecision, feedback: str | None = None) -> str:
-    """The assessment input with the rule-based rating added, as JSON. `feedback`: the note of the second request
-    when numbers of the first report were not in the data (CIPW-17, `run_with_retry` in src/report/numbercheck.py)."""
+    """The assessment input, rounded as the report writes it (`for_model`, CIPW-72), with the rule-based rating
+    added, as JSON. `feedback`: the note of the second request when numbers or company names of the first report were
+    not in the data (CIPW-17, `run_with_retry` in src/report/numbercheck.py)."""
     rating = {"value": decision.value, "rules": decision.rules, "reasoning": decision.reasoning}
-    message: dict[str, Any] = {**data, "rating": rating}
+    message: dict[str, Any] = {**for_model(data), "rating": rating}
     if feedback:
         message["correction_request"] = feedback
     return json.dumps(message, ensure_ascii=False, indent=1)
@@ -300,9 +302,10 @@ def translate_report(
     """Translate an English report, so every language carries the same analysis. Errors stay in `run.error`.
 
     The rating and the recommendation are not translated by the model: the code sets them. Checks: same number of
-    items in each list, and the same numbers as the English text. A translation that fails a check is refused
-    (`run.error`), so the pipeline shows the English report instead: a number of the translation that the English text
-    does not have was once the number of a prompt example (CIPW-67).
+    items in each list, the same numbers as the English text, and no company name with a legal form that is not the
+    input's unless the English text has it too (CIPW-72). A translation that fails a check is refused (`run.error`),
+    so the pipeline shows the English report instead: a number of the translation that the English text does not have
+    was once the number of a prompt example (CIPW-67).
     """
     settings = settings or get_settings()
     run = ReportRun(
@@ -334,6 +337,12 @@ def translate_report(
         added = numbers_in(_text_fields(run.report)) - numbers_in(_text_fields(english.report))
         if missing or added:
             raise ValueError(f"the translation changed numbers: missing {sorted(missing)}, new {sorted(added)}")
+        from src.report.numbercheck import name_flags  # not at the top: numbercheck imports this module
+
+        before = {item["text"] for item in name_flags(english.report, data)}
+        changed = [item["text"] for item in name_flags(run.report, data) if item["text"] not in before]
+        if changed:
+            raise ValueError(f"the translation changed a company name: {', '.join(dict.fromkeys(changed))}")
         add_recommendation(run, data, recommendation_config, language)
     except Exception as exc:
         run.report, run.error = None, f"{type(exc).__name__}: {exc}"

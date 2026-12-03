@@ -319,3 +319,80 @@ def test_a_failed_first_call_is_neither_checked_nor_repeated():
 def test_the_note_names_the_numbers_and_where_they_are():
     note = retry_note(check_report(_report("Equity 190.4 million, ratio 83,4 %."), DATA))
     assert "190.4" in note and "83,4" in note and "summary" in note and "not in the input data" in note
+
+
+# ----------------------------------------------------------------------------------------------- CIPW-72: company names
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Mondi Štětí a.s. has total assets of 29.46 billion CZK.",
+        "Společnost MONDI ŠTĚTÍ, a. s. vykázala celková aktiva 29,46 mld. Kč.",  # case, comma, spaces of the form
+        "The company „Mondi Štětí a.s.“ reports equity of 176.52 million CZK.",  # quotes around it
+        "Mondi Štětí reports, as any company does.",  # without a legal form: not checked
+    ],
+)
+def test_the_company_name_of_the_input_passes(text):
+    result = check_report(_report(text), DATA)
+    assert result["names"] == [] and result["status"] == "ok" and result["passed"] is True
+
+
+def test_a_garbled_company_name_is_flagged_where_it_is():
+    """A report on Mistral once had "Morxfi Štětí a.s." for "Mondi Štětí a.s." (CIPW-69)."""
+    text = "Morxfi Štětí a.s. has total assets of 29.46 billion CZK."
+    result = check_report(_report(text), DATA)
+    assert result["names"] == ["Morxfi Štětí a.s."] and result["unverified"] == []
+    assert result["passed"] is False and result["status"] == "contains_unverified_names"
+    (flag,) = result["flagged"]
+    assert flag["kind"] == "name" and flag["field"] == "summary"
+    assert text[flag["start"] : flag["end"]] == "Morxfi Štětí a.s." and "29.46" in flag["context"]
+
+
+def test_a_shortened_name_is_another_company_and_the_sentence_before_is_not_part_of_it():
+    result = check_report(_report("Assets are 29.46 billion CZK. Mondi a.s. owns them."), DATA)
+    assert result["names"] == ["Mondi a.s."]
+
+
+def test_another_name_that_the_input_writes_with_its_legal_form_passes():
+    text = "Mondi Štětí a.s. belongs to Mondi Group s.r.o."
+    assert check_report(_report(text), DATA)["names"] == ["Mondi Group s.r.o."]
+    with_owner = {**DATA, "company": {**DATA["company"], "owner": "Mondi Group s.r.o."}}
+    assert check_report(_report(text), with_owner)["names"] == []
+
+
+def test_a_name_in_another_czech_case_is_the_same_name():
+    data = {**DATA, "company": {"name": "Česká spořitelna, a.s", "period_end": "2025-12-31"}}  # cut off by the parser
+    assert check_report(_report("Výsledek České spořitelny, a.s. byl 176,52 mil. Kč."), data)["names"] == []
+    assert check_report(_report("Česká spořitelna a.s. vykázala 176,52 mil. Kč."), data)["names"] == []
+    wrong = check_report(_report("Česká spořovna, a.s. vykázala 176,52 mil. Kč."), data)
+    assert wrong["names"] == ["Česká spořovna, a.s."]
+
+
+def test_names_are_not_checked_without_a_company_name():
+    data = {**DATA, "company": {"name": None, "period_end": "2025-12-31"}}
+    assert check_report(_report("Morxfi Štětí a.s."), data)["names"] == []
+
+
+def test_se_is_a_legal_form_only_in_capitals():
+    assert check_report(_report("Equity se zvýšil, a to na 176,52 mil. Kč."), DATA)["names"] == []
+    assert check_report(_report("It belongs to Morxfi Holding SE."), DATA)["names"] == ["Morxfi Holding SE"]
+
+
+def test_numbers_and_names_are_flagged_in_the_order_of_the_text():
+    result = check_report(_report("Equity 190.4 million CZK; Morxfi Štětí a.s."), DATA)
+    assert [f["kind"] for f in result["flagged"]] == ["number", "name"]
+    assert result["status"] == "contains_unverified_numbers" and result["unverified"] == ["190.4"]
+
+
+def test_check_numbers_is_about_the_numbers_only():
+    assert check_numbers(_report("Morxfi Štětí a.s. has 29.46 billion CZK."), DATA)["passed"] is True
+
+
+def test_a_wrong_name_is_written_again_with_a_note_that_names_it():
+    bad, good = FakeRun(_report("Morxfi Štětí a.s. has equity of 176.52 million CZK.")), FakeRun(GOOD)
+    generate = _generator(bad, good)
+    result = run_with_retry(generate, _check)
+    assert result.run is good and result.retried is True and result.first_unverified == ["Morxfi Štětí a.s."]
+    note = generate.notes[1]
+    assert "Morxfi Štětí a.s." in note and "company.name" in note and "not in the input data" not in note

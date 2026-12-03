@@ -434,7 +434,8 @@ def stage_report(result: Result, ctx: Context) -> StageStatus:
 
 
 def stage_check_numbers(result: Result, ctx: Context) -> StageStatus:
-    """CIPW-17: every number of the AI report must be in the data the model was given (src/report/numbercheck.py).
+    """CIPW-17: every number of the AI report must be in the data the model was given, and a company name with a
+    legal form must be the statement's (CIPW-72; src/report/numbercheck.py).
     A rule-based report takes its numbers from the data itself. The report was written again once when the first
     one had numbers that are not in the data (`stage_report`); what is still wrong is flagged here, with the place
     of every number in its text for the app (CIPW-18), and `status` says "contains_unverified_numbers"."""
@@ -470,7 +471,11 @@ def stage_check_numbers(result: Result, ctx: Context) -> StageStatus:
     unverified = check["unverified"]
     if unverified:
         result.warnings.append(f"check_numbers: not in the data: {', '.join(unverified)}")
-    ctx.notes["check_numbers"] = f"{check['numbers_found']} numbers, {len(unverified)} not in the data"
+    if check.get("names"):  # CIPW-72
+        result.warnings.append(f"check_numbers: not the company of the statement: {', '.join(check['names'])}")
+    ctx.notes["check_numbers"] = f"{check['numbers_found']} numbers, {len(unverified)} not in the data" + (
+        f", {len(check['names'])} wrong company name" if check.get("names") else ""
+    )
     return "ok"
 
 

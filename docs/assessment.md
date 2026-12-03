@@ -27,6 +27,13 @@ All amounts are in CZK.
 
 `assessment_input_from_result(result)` builds the same from a pipeline `Result`.
 
+**What the model reads is rounded (CIPW-72).** `for_model(data)` gives the model the ratios with the decimals the
+report writes them (`%` and days one decimal, multiples two), the changes of the ratios likewise, the bankruptcy scores
+with two decimals, the probabilities to a tenth of a percent and the MPO values in percent with one decimal. With four
+decimals in its input the model wrote "4,97 %" for an ROE of 4.9677 in 11 of 15 Czech reports of the test on
+Mistral of 2 December (CIPW-69), where the prompt asks for one decimal. The rules (`rate`) and the number check keep
+reading the exact values; a number rounded from the input passes the check.
+
 Try it on the ground truth, no PDF, no LLM:
 
 ```
@@ -84,11 +91,15 @@ It is `AssessmentReport.recommendation` (optional, filled by the code, not asked
 
 **Languages (10 Nov): written once, then translated.** The report is written in English (prompt `assessment_v9.md`);
 another language (`report.language` or `--language cs`) is the **translation of that English report**
-(`prompts/translation_v5.md`, `generate.translate_report`), so every language says the same. Writing each language
+(`prompts/translation_v6.md`, `generate.translate_report`), so every language says the same. Writing each language
 from scratch was tried on Skyport and gave different risks in English and Czech. The code checks the translation: the
-same number of items in each list and the same numbers as the English text. A translation that fails either is
+same number of items in each list, the same numbers as the English text, and no company name with a legal form that
+is not the statement's unless the English text has it too (CIPW-72). A translation that fails a check is
 refused, and the English report is shown with the reason (CIPW-67: a translation once took 176,52, the number of an
-example of the prompt, instead of the report's 137,56). Rating and recommendation are set by the code, not
+example of the prompt, instead of the report's 137,56). Translation prompt v6 (CIPW-72) asks for the company name
+letter for letter and for the case after a Czech preposition: a translation once had "při výsledek hospodaření ...
+a vlastní kapitál" for "při výsledku hospodaření ... a vlastním kapitálu". No check can see Czech grammar: a native
+reader still checks the text. Rating and recommendation are set by the code, not
 by the model. A translation needs the English report: `--language cs` uses the saved English answer, or writes it
 first (and keeps the English page too). The fixed texts (headings, table labels, rating and recommendation wording,
 units) come from `src/report/texts.py`, a dictionary per language; another language falls back to English for them.
@@ -151,7 +162,8 @@ To compare versions:
 `src.llm.ask_json` (CIPW-58), validates the JSON answer with `AssessmentReport` and returns a `ReportRun` (report or
 error, model, tokens, cost, warnings). The model is the one of `settings.llm`: Mistral's API or a Mistral model on a
 server of Cofidis' own (`llm.url`), its timeout and retries, the key from `MISTRAL_API_KEY`, temperature 0. **Offline
-mode calls no model** (the run has the error "no AI model connected"), and a call that costs more than
+mode calls no model** (the run has the error "no AI model connected"); when no answer comes within `llm.timeout`, the
+question is asked once more (`llm.timeout_retries`, CIPW-72); a call that costs more than
 `llm.max_cost_usd` is an error, not a report. There is no provider or model setting in `report:`. If the model gives a
 rating other than the rules' value, the rules' value is kept, a warning is recorded and the rules' reasoning replaces
 the model's paragraph. Errors are recorded, not raised. The pipeline's report stage is still the rule-based assessment

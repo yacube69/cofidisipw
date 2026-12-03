@@ -379,6 +379,44 @@ def test_prompt_is_filled_with_the_language_and_has_no_header():
     assert prompt.startswith("You are an experienced credit analyst")
 
 
+def test_the_model_reads_the_values_rounded_as_the_report_writes_them():
+    """CIPW-72: with ROE 4.9677 in its input the model wrote "4,97 %" where the prompt asks for one decimal."""
+    data = _input()
+    exact = json.dumps(data, sort_keys=True)
+    message = json.loads(generate.user_message(data, rate(data)))
+    assert json.dumps(data, sort_keys=True) == exact  # the rules and the number check keep the exact values
+    sent = {r["key"]: r for r in message["ratios"]}
+    assert data["ratios"][4]["key"] == "roe" and data["ratios"][4]["current"]["value"] == 4.9677
+    assert sent["roe"]["current"]["value"] == 5.0 and sent["current_ratio"]["current"]["value"] == 0.22
+    places = {"%": 1, "x": 2, "days": 1}
+    for ratio in data["ratios"]:
+        for period in ("current", "prior"):
+            if ratio[period]["value"] is not None:
+                assert sent[ratio["key"]][period]["value"] == round(ratio[period]["value"], places[ratio["unit"]])
+        if ratio["change"] is not None:
+            assert sent[ratio["key"]]["change"] == round(ratio["change"], places[ratio["unit"]])
+    assert [m["current"]["score"] for m in message["bankruptcy"]] == [0.55, 0.61]
+
+
+def test_the_benchmarks_and_probabilities_the_model_reads_are_rounded_too():
+    from src.report.inputs import for_model
+
+    data = {
+        "ratios": [{"key": "roe", "unit": "%", "current": {"value": 16.9534}, "prior": {"value": None}}],
+        "bankruptcy": [{"current": {"score": 1.23456, "probability": 0.05234}, "prior": {"score": None}}],
+        "benchmarks": {
+            "ratios": {"roe": {"value": 16.9534, "prior_value": 12.3456, "light": "green"}},
+            "industry_benchmarks": {"roe": {"value": 1.01, "unit": "percent"}},
+        },
+    }
+    model = for_model(data)
+    assert model["ratios"][0]["current"]["value"] == 17.0 and model["ratios"][0]["prior"]["value"] is None
+    assert model["bankruptcy"][0]["current"] == {"score": 1.23, "probability": 0.052}
+    assert model["benchmarks"]["ratios"]["roe"] == {"value": 17.0, "prior_value": 12.3, "light": "green"}
+    assert model["benchmarks"]["industry_benchmarks"]["roe"]["value"] == 1.0
+    assert data["ratios"][0]["current"]["value"] == 16.9534  # a copy
+
+
 def test_user_message_carries_the_input_and_the_rule_rating():
     data = _input()
     message = json.loads(generate.user_message(data, rate(data)))
@@ -961,6 +999,27 @@ def test_a_translation_with_a_changed_number_is_refused():
     assert not run.ok and "changed numbers" in run.error and "29.5" in run.error and "29.6" in run.error
 
 
+def test_a_translation_with_a_changed_company_name_is_refused():
+    """CIPW-72: a report on Mistral once had "Morxfi Štětí a.s." for "Mondi Štětí a.s."."""
+    changed = {**CZECH, "summary": "Morxfi Štětí a.s. má celková aktiva 29,5 mld. Kč."}
+    run = generate.translate_report(_english(), _input(), language="cs", ask=FakeAsk(changed))
+    assert not run.ok and "changed a company name" in run.error and "Morxfi Štětí a.s." in run.error
+
+
+def test_a_wrong_name_of_the_english_text_does_not_refuse_its_translation():
+    """The English report keeps it, so the translation may too: the number check of the pipeline flags it."""
+    english = _run(FakeAsk({**ANSWER, "summary": "Morxfi Štětí a.s. has total assets of 29.5 billion CZK."}))
+    translated = {**CZECH, "summary": "Morxfi Štětí a.s. má celková aktiva 29,5 mld. Kč."}
+    assert generate.translate_report(english, _input(), language="cs", ask=FakeAsk(translated)).ok
+
+
+def test_the_translation_prompt_asks_for_the_name_and_the_czech_case():
+    text = generate.build_prompt("cs", generate.TRANSLATION_PROMPT_PATH)
+    assert "letter for letter" in text and "při výsledku hospodaření a vlastním kapitálu" in text
+    rule = text[text.index("**Czech wording") : text.index("8. **")]  # the examples of the rule: no figure
+    assert not re.search(r"\d", rule.replace("31. prosinci 2025", "").replace("31. prosince 2025", ""))
+
+
 def test_the_translation_prompt_has_no_number_to_copy():
     """CIPW-67: the examples of the number format use letters, so a model cannot copy a figure from them."""
     text = generate.build_prompt("cs", generate.TRANSLATION_PROMPT_PATH)
@@ -1055,7 +1114,7 @@ def test_the_czech_title_writes_the_date_the_czech_way():
 
 def test_the_translation_prompt_keeps_the_czech_terms_of_the_review():
     text = generate.TRANSLATION_PROMPT_PATH.read_text(encoding="utf-8")
-    assert generate.TRANSLATION_PROMPT_PATH.name == "translation_v5.md"
+    assert generate.TRANSLATION_PROMPT_PATH.name == "translation_v6.md"
     for term in ("neuvedeno", "zóna ohrožení", "modely bankrotu", "částečné hodnocení"):
         assert term in text
 

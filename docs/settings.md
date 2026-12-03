@@ -36,7 +36,7 @@ Where a value comes from, highest first:
 | `tesseract.cmd`, `tesseract.tessdata_prefix` | – | set `TESSERACT_CMD`, `TESSDATA_PREFIX` in `.env` |
 | `llm.provider`, `llm.model` | mistral, mistral-medium-3.5 | the language model of the AI report (`docs/llm.md`) |
 | `llm.url` | `https://api.mistral.ai/v1` | Mistral's API, or the `/v1` address of a Mistral model on an own server (which may need no key) |
-| `llm.timeout`, `llm.max_retries` | 120 s, 4 | per answer; retries when the service is busy (429, 503) |
+| `llm.timeout`, `llm.max_retries`, `llm.timeout_retries` | 120 s, 4, 1 | per answer; retries when the service is busy (429, 503); the same question once more when no answer came in time (CIPW-72) |
 | `llm.price_in_per_mtok`, `llm.price_out_per_mtok` | 0, 0 | USD per million tokens for `Result.llm_usage.cost_usd`; 0 = not counted |
 | `llm.max_cost_usd` | 0.50 | upper limit for one AI report, its retry (CIPW-17) and translation included (CIPW-16) |
 | `llm.api_key` | – | `MISTRAL_API_KEY` only; a key in `config/fides.yaml` is refused |
