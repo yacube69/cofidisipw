@@ -21,14 +21,13 @@ from dataclasses import dataclass, field, replace
 
 from rapidfuzz import fuzz
 
+from src.extraction.identity import company_identity
 from src.extraction.layout import Line, NumberToken, group_lines, merge_number_tokens, straighten, unstraighten
 from src.extraction.numbers import (
     Column,
     StatementKind,
     clean_numeric_text,
     detect_columns,
-    detect_company,
-    detect_ico,
     detect_period,
     detect_scope,
     detect_unit,
@@ -450,12 +449,11 @@ def parse_statements(
     all_text = "\n".join(pw.text for pw in page_words)
     unit = detect_unit(all_text)
     current, prior = detect_period(all_text)
+    company_name, ico = company_identity(page_words)
     fs = FinancialStatements(
         metadata=Metadata(
-            company_name=detect_company(
-                "\n".join(" ".join(w.text for w in ln.words) for pw in page_words for ln in group_lines(pw.words)[:12])
-            ),
-            ico=detect_ico(all_text),
+            company_name=company_name,
+            ico=ico,
             period_end=current,
             prior_period_end=prior,
             scope=detect_scope(all_text),
@@ -602,6 +600,9 @@ def _parse_part(lines, columns, pw, kind, candidates, target, best_score, multip
         ]
         ties = [m for m in matches if m.score >= best.score - 2 or m in same_name]
         if len(ties) > 1:
+            ties = _narrow(ties, parsed, codes)
+            best = ties[0] if len(ties) == 1 else best
+        if len(ties) > 1:
             log.ambiguous.append((pw.page, parsed.label, [m.key for m in ties]))
             # lines with the same label (trade receivables under long-term C.II.1. and under short-term C.II.2.):
             # the section decides, i.e. the tied field whose parent line came last; else the first field still free
@@ -634,6 +635,19 @@ def _parse_part(lines, columns, pw, kind, candidates, target, best_score, multip
             target[best.key] = item
             best_score[best.key] = score
             log.matched.append((pw.page, best.key, item.label or "", round(score, 1)))
+
+
+def _narrow(ties: list[Match], line: ParsedLine, codes: dict[str, str]) -> list[Match]:
+    """Tied lines of different sections with the same label, "Časové rozlišení aktiv" in D. and in C.II.3.: the
+    section letter of the printed code ("D.I." read for "D.") names the line, where it keeps some of the tied
+    lines and not all. Without this, the section of the latest sub-line (C.II.) took the D. line (CIPW-73). The
+    printed row number is not used: in statements outside the form it is a note number ("základní kapitál 24")."""
+    letter = code_key(line.code)[:1] if line.code else ""
+    if letter and letter in "ABCD":
+        same = [m for m in ties if (codes.get(m.key) or "")[:1] == letter]
+        if 0 < len(same) < len(ties):
+            ties = same
+    return ties
 
 
 def _join(a: ParsedLine, b: ParsedLine) -> ParsedLine:

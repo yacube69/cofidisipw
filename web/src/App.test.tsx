@@ -345,6 +345,16 @@ describe("Case file", () => {
     expect(within(meta).getByText("Name from ARES; the statement reads “Morxfi Štětí a.s”")).toBeTruthy();
   });
 
+  it("says nothing under ARES' name when the print differs only in punctuation (CIPW-73)", async () => {
+    const view = sampleView();
+    view.statements.metadata.company_name = "Mondi Štětí, a.s";
+    serve((url) => (url === "/api/results/mondi-2025" ? view : undefined));
+    window.location.hash = "#/r/mondi-2025";
+    render(<App />);
+    expect(await screen.findByRole("heading", { level: 1, name: "Mondi Štětí a.s." })).toBeTruthy();
+    expect(screen.queryByText(/the statement reads/)).toBeNull();
+  });
+
   it("keeps the printed name when ARES names another company for the IČO", async () => {
     const view = { ...sampleView(), display_name: "PLOMA, a.s.", name_source: "statement" };
     view.statements.metadata.company_name = "PLOMA, a.s.";

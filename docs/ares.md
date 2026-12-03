@@ -2,6 +2,35 @@
 
 Fides looks the company up by the IČO of the statement in **ARES**, the public register of economic subjects of the Ministry of Finance. It gets the name, legal form, registered address, date of foundation, the predominant activity (**CZ-NACE**, needed for the industry benchmarks of CIPW-14) and the employee band. The `company` stage of the pipeline writes them to `Result.company`. The app shows the name and industry in the result header and everything else in *About this result*.
 
+## Where the IČO and the printed name come from (CIPW-73)
+
+The parser reads both from the statement pages (`src/extraction/identity.py`). Only when the statement gives no IČO does the pipeline take an 8-digit number at the start of the file name, as in the files of our dataset (`26161516_2025_statement.pdf`). A real file is named anything (`vyrocni zprava ... 2025 - podepsane.pdf`), so the statement has to give it.
+
+| What | Printed as |
+| --- | --- |
+| IČO after its label | `IČO: 26161516`, `Identifikační číslo 14706725`, also in groups: `IČ 084 97 222` |
+| IČO below its label, in the header of the form | `IČ`, and on the next line `25 49 70 06` or `04146905` |
+| IČO with a label OCR did not read | an 8-digit number in the header, written as one number or in the groups 2-2-2-2 or 3-2-3, with a valid check digit and not a date |
+| name after a label with a colon | `Firma: Draslovka Holding a.s.`, `Obchodní firma: …` |
+| name below the label of the form, in its column | below `Obchodní firma nebo jiný název účetní jednotky`, `Název a sídlo účetní jednotky`, `Název účetní jednotky`, `Obchodní firma a sídlo`; a legal form on the next line is joined (`Workswell` / `s.r.o.`) |
+| name at the head of the page | `Siemens, s.r.o. k 30.9.2025`, `Power Reality s.r.o.` |
+
+- **The header** is the lines above the table, up to "Označení", "Brutto", "Korekce" or "Netto". Amounts in the table are never taken for an IČO.
+- **A valid check digit** wins wherever it was found. One with a wrong check digit counts only after a label, so the company stage can ask for the right IČO.
+- **A name below a label or at the head of the page** counts only with its legal form. There the other texts are addresses ("Česká republika") and dotted lines.
+- **OCR words** read with a confidence below 60 are left out of a name ("Nobilis ě Tilia vpsny s.r.o" becomes "Nobilis Tilia s.r.o"). Once the IČO is known, ARES gives the registered spelling anyway.
+
+**Measured** on the 118 stored results of the full run, without the IČO of the file name:
+
+| | Before | After |
+| --- | --- | --- |
+| IČO right | 29 | 62 |
+| IČO wrong | 2 | 0 |
+| Name found | 6 | 64 |
+| Name wrong | 0 | 0 |
+
+Five IČOs that differ from their file names are the typos of the table below. CertiCon a.s. is printed under the name it had then; ARES has its present name, High Tech Engineering Center s.r.o.
+
 ## Where the data comes from
 
 | Order | Source | When |
@@ -20,7 +49,7 @@ With none of them the company stays unknown: the step's note says why, and the r
 | IČO that ARES does not know | `company: IČO … is not in ARES; enter the right IČO` |
 | The statement prints another name than ARES has for the IČO | `company: the statement names '…', ARES '…' for IČO …; check the IČO` |
 
-Names are compared without diacritics, punctuation and legal form (`a.s.`, `s.r.o.`, `spol. s r.o.` …). They differ when their rapidfuzz `token_set_ratio` is below 60. A misread IČO belongs to an unrelated company and scores far lower. OCR noise in a printed name stays above 70 ("Morxfi Štětí a.s" against "Mondi Štětí a.s.": 78). Of the 6 statements in our corpus whose name the parser reads, none is flagged.
+Names are compared without diacritics, punctuation and legal form (`a.s.`, `s.r.o.`, `spol. s r.o.` …). They differ when their rapidfuzz `token_set_ratio` is below 60. A misread IČO belongs to an unrelated company and scores far lower. OCR noise in a printed name stays above 70 ("Morxfi Štětí a.s" against "Mondi Štětí a.s.": 78). A company that changed its name since the statement is flagged as well: CertiCon a.s. against High Tech Engineering Center s.r.o.
 
 ## The name Fides shows (CIPW-56)
 

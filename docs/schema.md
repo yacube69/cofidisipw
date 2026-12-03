@@ -34,6 +34,8 @@ A test fails when `_template.json` is out of date.
 - **Row numbers (`row`) are a hint, not a key.** They are verified on a real 2025 full-form statement where marked `# verified` and counted from the form in the decree where marked `# from the decree`, but micro forms omit them and some software numbers differently.
 
 - **Časové rozlišení is printed twice on each side** of the form valid since 2016: inside receivables (`C.II.3.`, `accruals_in_receivables`) and on its own (`D.`, `accruals_assets`); inside liabilities (`C.III.`, `accruals_in_liabilities`) and on its own (`D.`, `accruals_liabilities`). Most companies use only `D.`; the sums of C.II. and C. include the inner line when it is printed.
+  - The label does not tell them apart, so the code decides. When OCR garbles the code (`D.I.` read for `D.`), its first letter still names the section (CIPW-73).
+  - Before that fix, the section of the latest sub-line won, and C.II. took the `D.` line. On a scanned annual report of 2025 both the asset total and the receivables check then failed, by the amount of the accruals.
 
 ## Scope of fields
 

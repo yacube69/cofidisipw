@@ -29,6 +29,10 @@ interface Props {
 const risk = (r: Rating) => ({ high: t("High risk"), medium: t("Medium risk"), low: t("Low risk") })[r];
 // notes on what was read (pages, a format Fides does not read, unit, date) stay in view; the rest can be folded
 const READ_NOTE = /^(locate|read|parse):/;
+// the printed name reads like ARES' one but for case, spaces and punctuation ("Nobilis Tilia, s.r.o" and
+// "Nobilis Tilia s.r.o."): no note under the name, which is for a name OCR misread ("Morxfi Štětí a.s", CIPW-73)
+const plainName = (s: string) => s.toLocaleLowerCase("cs").replace(/[^\p{L}\p{N}]+/gu, "");
+const sameName = (a: string, b: string | null) => b !== null && plainName(a) === plainName(b);
 const OPEN_NOTES = 2;
 
 export function CaseFile({ result, rows, dictionary, canVerify, onDelete, onRetry }: Props) {
@@ -60,7 +64,7 @@ export function CaseFile({ result, rows, dictionary, canVerify, onDelete, onRetr
           <h1>{name || (meta.ico ? t("Company IČO {ico}", { ico: meta.ico }) : t("Company name not printed"))}</h1>
           <p className="meta">
             {nameFromAres && !printed && <span>{t("Name from ARES")}</span>}
-            {nameFromAres && printed && printed !== name && <span>{t("Name from ARES; the statement reads “{name}”", { name: printed })}</span>}
+            {nameFromAres && printed && !sameName(printed, name) && <span>{t("Name from ARES; the statement reads “{name}”", { name: printed })}</span>}
             {!nameFromAres && !printed && <span>{t("Name not printed on the statement")}</span>}
             <span>IČO {meta.ico || "–"}</span>
             {company?.nace && <span title={`CZ-NACE ${company.nace}, ${t("section")} ${company.nace_section ?? "–"}`}>{company.nace_name ?? `CZ-NACE ${company.nace}`}</span>}

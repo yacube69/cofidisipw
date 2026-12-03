@@ -17,6 +17,11 @@ What changed for the people who use Fides, one section per version. The version 
 ### Analysis
 
 - **A translated report always has the numbers of the English one** (CIPW-67). A translation that changes a number is refused, and the English report is shown with the reason. The examples of the translation prompt (v5) no longer have figures a model could copy. This fixes the known issue of 1.0.0.
+- **The company is read from the statement itself** (CIPW-73). Until now the IČO came from the file name, as in the files of our dataset. A real annual report, named anything, opened as "Company name not given", with no ARES data and no industry benchmarks.
+  - The IČO is now also found below its label in the header of the form, in groups (`25 49 70 06`), or with no label at all, with a valid check digit.
+  - The name is found below "Obchodní firma nebo jiný název účetní jednotky" and similar labels, or at the head of the page. OCR noise is left out.
+  - On the 118 statements of the full run, without the file name: the IČO is found in 62 (before: 29, and 2 were wrong), the name in 64 (before: 6). None of them is wrong.
+- **Prepayments of D. are no longer taken for those inside receivables** (CIPW-73). Both lines are named "Časové rozlišení aktiv". On a scan where OCR read the code "D." as "D.I.", the receivables took the line. Two checks then failed and asked the user to correct the right current assets.
 - **Findings of the test on Mistral** (CIPW-72, test of CIPW-69):
   - **The company name is checked.** A report once wrote "Morxfi Štětí a.s." for "Mondi Štětí a.s.". A company name with a legal form must now be the one of the statement. Otherwise the report is written once more, like one with a number that is not in the data. A translation that changes the name is refused. A name that stays wrong is named in the case file, in the PDF report and in the warnings.
   - **Percentages with one decimal.** The model now reads the ratios, scores and benchmarks rounded the way the report writes them, so it no longer writes "4,97 %" where "5 %" is meant. The rules and the number check keep the exact values.
