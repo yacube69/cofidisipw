@@ -18,6 +18,10 @@ What changed for the people who use Fides, one section per version. The version 
 
 - **A translated report always has the numbers of the English one** (CIPW-67). A translation that changes a number is refused, and the English report is shown with the reason. The examples of the translation prompt (v5) no longer have figures a model could copy. This fixes the known issue of 1.0.0.
 
+### Delivery
+
+- **Licenses** (CIPW-71): `docs/licenses.md` lists every Python package of the image, the web packages of the app, the system components, the models, fonts and logos, each with its license, and says what needs attention (PyMuPDF under the AGPL-3.0 or a commercial license). A test keeps it equal to the lock files. The image now carries the license of Tesseract.
+
 ## 1.0.0 — 2026-11-30
 
 ### The app

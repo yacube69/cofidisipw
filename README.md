@@ -4,7 +4,7 @@
 
 Extraction of Czech financial statements (PDF, including scanned) → validated data → financial ratios, bankruptcy models and an AI assessment, shown in a web app.
 
-**Run it:** `docker run --rm -p 8000:8000 ghcr.io/yacube69/cofidisipw:main`, then open http://localhost:8000. Step-by-step guide for the team (Docker, from the repository, sharing on a network): [docs/run.md](docs/run.md). Fides on a Cofidis server (architecture, cost at scale, data and compliance): [docs/production.md](docs/production.md).
+**Run it:** `docker run --rm -p 8000:8000 ghcr.io/yacube69/cofidisipw:main`, then open http://localhost:8000. Step-by-step guide for the team (Docker, from the repository, sharing on a network): [docs/run.md](docs/run.md). Fides on a Cofidis server (architecture, cost at scale, data and compliance): [docs/production.md](docs/production.md). Licenses of Fides and of everything it ships: [docs/licenses.md](docs/licenses.md).
 
 ## Structure
 

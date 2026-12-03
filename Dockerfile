@@ -15,7 +15,8 @@ COPY web/ ./
 RUN npm run build
 
 # 2) Tesseract from its source: Debian 13 has 5.5.0, which finds fewer lines of our scans (docs/ocr.md, "Versions").
-#    The commit of the release is checked, so the code cannot change behind its name.
+#    The commit of the release is checked, so the code cannot change behind its name. Its Apache-2.0 license goes
+#    with it into the image (docs/licenses.md).
 FROM python:3.12.16-slim-trixie@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b AS tesseract
 ARG TESSERACT_VERSION=5.5.4
 ARG TESSERACT_COMMIT=7e548e6eff172f38f97664afe7f7ce40db36c8d6
@@ -26,7 +27,8 @@ RUN apt-get update \
     && cd /src && test "$(git rev-parse HEAD)" = "$TESSERACT_COMMIT" \
     && ./autogen.sh \
     && ./configure --prefix=/opt/tesseract --disable-doc --disable-graphics --disable-static CXXFLAGS=-O2 \
-    && make -j"$(nproc)" && make install
+    && make -j"$(nproc)" && make install \
+    && install -D -m 644 LICENSE /opt/tesseract/share/doc/tesseract/LICENSE
 
 # 3) Python, Tesseract and the API, which also serves the built web app
 FROM python:3.12.16-slim-trixie@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b

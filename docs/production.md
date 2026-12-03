@@ -106,6 +106,7 @@ General points; Cofidis' own internal requirements decide (CIPW-61). We are not 
   - The versions in the image are fixed (CIPW-64: base images, Tesseract, Python and web packages), so a release reads the same tomorrow as today. The other side of it: security updates do not come by themselves. They are taken over on purpose and measured again (`docs/ocr.md`, Versions), at the latest before each release.
   - Tesseract is built from the source of a fixed release (5.5.4), because Debian's 5.5.0 has open CVEs and reads the ground truth less well. A scanner that looks at Debian packages does not see a program built from source: watch the releases of Tesseract.
   - Cofidis should scan the image in its own registry. Automatic update requests (Dependabot) were tried and switched off on 22 October 2026; a `pip-audit` / `npm audit` step in CI would name known vulnerabilities and is not set up.
+- **Licenses** (`docs/licenses.md`, CIPW-71): every component of the image with its license. PyMuPDF is under the AGPL-3.0 or a commercial license from Artifex; what that means for Cofidis' use is for its legal department to judge. The code of Fides carries no open-source license: it is the project output for Cofidis.
 - **Maintenance:**
   - The parser follows the forms of Vyhláška 500/2002 Sb., and the line dictionary (`config/line_items.yaml`) must follow any change of the statutory forms.
   - IFRS statements and bank statements are not read; a note says so.
