@@ -4,7 +4,7 @@ Fides looks the company up by the IČO of the statement in **ARES**, the public 
 
 ## Where the IČO and the printed name come from (CIPW-73)
 
-The parser reads both from the statement pages (`src/extraction/identity.py`). Only when the statement gives no IČO does the pipeline take an 8-digit number at the start of the file name, as in the files of our dataset (`26161516_2025_statement.pdf`). A real file is named anything (`vyrocni zprava ... 2025 - podepsane.pdf`), so the statement has to give it.
+The parser reads both from the statement pages (`src/extraction/identity.py`). When the statement pages give no IČO, the company stage looks in the rest of the PDF (CIPW-75, below). Only last does it take an 8-digit number at the start of the file name, as in the files of our dataset (`26161516_2025_statement.pdf`). A real file is named anything (`vyrocni zprava ... 2025 - podepsane.pdf`), so the PDF has to give it. The note of the company stage (*About this result*) says when the IČO came from another page or from the file name.
 
 | What | Printed as |
 | --- | --- |
@@ -30,6 +30,27 @@ The parser reads both from the statement pages (`src/extraction/identity.py`). O
 | Name wrong | 0 | 0 |
 
 Five IČOs that differ from their file names are the typos of the table below. CertiCon a.s. is printed under the name it had then; ARES has its present name, High Tech Engineering Center s.r.o.
+
+### The rest of the PDF (CIPW-75)
+
+Audited statements in their own layout often print no IČO on the statement pages. The annual report prints it elsewhere, on its first pages or in the notes, but next to the IČOs of the parent, the subsidiaries, the auditor and ministries. On the 30 digital annual reports whose statement pages give none, the most frequent IČO after a label was wrong in 9 of 27. So the company stage (`_ico_elsewhere` in `src/pipeline.py`):
+
+1. collects the IČOs after their label (`IČ`, `IČO`, `Identifikační číslo`, `Company ID No.` …) with a valid check digit in the text layer of every page, the most frequent first, at most 8 (`identity.document_icos`);
+2. asks ARES for each, and keeps one only when ARES gives it a company name with a legal form that is printed on the statement pages (a person or a ministry has no legal form);
+3. drops a name that stands inside a longer kept one: the parent of the group ("ČEZ" in "ČEZ Distribuce");
+4. takes the IČO only when one name is left. Two different names, for example the company and its auditor, give none.
+
+An ARES that does not answer is asked once, not once per IČO. Offline, only saved answers and the snapshot can confirm. Scanned pages are not read again: their text layer is empty.
+
+**Measured** on the 84 annual reports of the dataset, renamed so the file name gives no IČO:
+
+| | CIPW-73 | CIPW-75 |
+| --- | --- | --- |
+| IČO right | 39 | 51 |
+| IČO wrong | 0 | 0 |
+| No IČO | 45 | 33 (15 of them scans) |
+
+On every digital PDF of the dataset, with the IČO of the statement pages left out, the rule gives 29 right, 0 wrong and none in the rest.
 
 ## Where the data comes from
 

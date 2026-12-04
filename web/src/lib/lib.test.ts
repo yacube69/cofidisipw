@@ -288,6 +288,10 @@ describe("Czech (CIPW-70)", () => {
     expect(note("This is not a PDF file, it looks like an image. Fides reads PDF files of annual reports and financial statements: export or save the document as PDF and try again."))
       .toMatch(/^Toto není soubor PDF, vypadá jako obrázek\./);
     expect(note("parse: something new")).toBe("parse: something new");
+    expect(note("IČO from page 3 of the PDF (ARES' name for it is on the statement pages); ARES, saved answer of 2026-12-04"))
+      .toBe("IČO ze strany 3 PDF (název, který k němu uvádí ARES, je na stranách výkazu); ARES, uložená odpověď z 2026-12-04");
+    expect(note("IČO from the file name; ARES, saved answer of 2026-12-04")).toBe("IČO z názvu souboru; ARES, uložená odpověď z 2026-12-04");
+    expect(note("no IČO on the statement, elsewhere in the PDF or in the file name")).toBe("IČO není ve výkazu, jinde v PDF ani v názvu souboru");
     expect(checkName("Net = gross − adjustment (cash)", names)).toBe("Netto = brutto − korekce (Peněžní prostředky)");
     expect(checkTitle(check({}), names)).toBe("Bilance: řádky nesedí");
     expect(checkMessage("sum of parts differs by -1,000 CZK")).toBe("součet částí se liší o −1 000 Kč");

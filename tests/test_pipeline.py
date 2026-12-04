@@ -129,7 +129,100 @@ def test_a_misread_ico_is_reported():
     result, _ = _company("25556149")
     assert result.company is None and "wrong check digit" in result.warnings[0]
     result, ctx = _company(None)
-    assert result.warnings == [] and ctx.notes["company"] == "no IČO on the statement or in the file name"
+    assert result.warnings == [] and ctx.notes["company"] == (
+        "no IČO on the statement, elsewhere in the PDF or in the file name"
+    )
+
+
+class _Page:
+    """A page of a PDF with a text layer, as the company stage reads it."""
+
+    def __init__(self, text: str) -> None:
+        self.text = text
+
+    def get_text(self) -> str:
+        return self.text
+
+
+def _elsewhere(monkeypatch, pages: list[str], statement: str, ares: dict[str, str], file: str = "report.pdf"):
+    """The company stage on a PDF whose statement pages print no IČO (CIPW-75); `ares` is IČO -> name."""
+    from src import pipeline
+    from src.integrations.ares import Company
+
+    asked: list[str] = []
+
+    def lookup(ico, settings=None):
+        asked.append(ico)
+        if ico in ares:
+            return Company(ico=ico, name=ares[ico], source="cache"), "ARES, saved answer of 2026-12-04"
+        return None, f"IČO {ico} is not in ARES"
+
+    monkeypatch.setattr(pipeline, "lookup", lookup)
+    result = Result(file=file)
+    words = [Word(text=w, x0=40.0 + 30 * i, y0=40, x1=60.0 + 30 * i, y1=48) for i, w in enumerate(statement.split())]
+    result.page_words = [PageWords(file=file, page=9, source="text_layer", width=595, height=842, words=words)]
+    doc = [_Page(t) for t in pages]
+    ctx = Context(pdf_path=Path(file), options=PipelineOptions(), doc=doc)  # type: ignore[arg-type]
+    stage_company(result, ctx)
+    return result, ctx, asked
+
+
+def test_an_ico_printed_elsewhere_counts_when_ares_names_the_company_of_the_statement(monkeypatch):
+    pages = ["Auditor: Deloitte Audit s.r.o., IČO: 49620592", "Obchodní firma: Mondi Štětí a.s.\nIČO: 26161516",
+             "Mondi Štětí a.s., IČ 261 61 516"]  # fmt: skip
+    ares = {"49620592": "Deloitte Audit s.r.o.", "26161516": "Mondi Štětí a.s."}
+    result, ctx, _ = _elsewhere(monkeypatch, pages, "Mondi Štětí a.s. ROZVAHA k 31. 12. 2025", ares)
+    assert result.statements.metadata.ico == "26161516" and result.company.name == "Mondi Štětí a.s."
+    assert ctx.notes["company"] == (
+        "IČO from page 2 of the PDF (ARES' name for it is on the statement pages); ARES, saved answer of 2026-12-04"
+    )
+    assert result.warnings == []
+
+
+def test_the_parent_of_the_group_is_not_the_company(monkeypatch):
+    """"ČEZ" stands inside "ČEZ Distribuce" on the statement pages; the parent's IČO is printed more often."""
+    pages = ["ČEZ, a. s., IČO 45274649 " * 4, "", "ČEZ Distribuce, a. s., IČO: 24729035 " * 2]
+    ares = {"45274649": "ČEZ, a. s.", "24729035": "ČEZ Distribuce, a. s."}
+    result, ctx, _ = _elsewhere(monkeypatch, pages, "ČEZ Distribuce, a. s. Rozvaha v plném rozsahu", ares)
+    assert result.statements.metadata.ico == "24729035" and ctx.notes["company"].startswith("IČO from page 3 ")
+
+
+def test_a_person_an_auditor_or_two_companies_on_the_statement_give_no_ico(monkeypatch):
+    pages = ["Sestavila: Irena Tománková, IČ 64464288", "Auditor: Deloitte Audit s.r.o., IČO: 49620592"]
+    ares = {"64464288": "Irena Tománková", "49620592": "Deloitte Audit s.r.o."}
+    result, ctx, _ = _elsewhere(monkeypatch, pages, "Rozvaha Sestavila: Irena Tománková", ares)
+    assert result.statements.metadata.ico is None and result.company is None
+    assert ctx.notes["company"] == "no IČO on the statement, elsewhere in the PDF or in the file name"
+    # the company and its auditor both on the statement pages: nobody can say which one is meant
+    pages.append("Obchodní firma: Mondi Štětí a.s., IČO: 26161516")
+    ares["26161516"] = "Mondi Štětí a.s."
+    result, _, _ = _elsewhere(monkeypatch, pages, "Mondi Štětí a.s. Rozvaha ověřil Deloitte Audit s.r.o.", ares)
+    assert result.statements.metadata.ico is None
+
+
+def test_the_file_name_comes_last(monkeypatch):
+    pages = ["Auditor: Deloitte Audit s.r.o., IČO: 49620592"]
+    ares = {"49620592": "Deloitte Audit s.r.o.", "26161516": "Mondi Štětí a.s."}
+    result, ctx, asked = _elsewhere(monkeypatch, pages, "Rozvaha", ares, file="26161516_2025_statement.pdf")
+    assert result.statements.metadata.ico == "26161516" and result.company.name == "Mondi Štětí a.s."
+    assert ctx.notes["company"] == "IČO from the file name; ARES, saved answer of 2026-12-04"
+    assert asked == ["49620592", "26161516"]
+
+
+def test_an_ares_that_does_not_answer_is_asked_once(monkeypatch):
+    from src import pipeline
+
+    asked: list[str] = []
+
+    def lookup(ico, settings=None):
+        asked.append(ico)
+        return None, "ARES not reachable (ConnectTimeout)"
+
+    monkeypatch.setattr(pipeline, "lookup", lookup)
+    result = Result(file="report.pdf")
+    doc = [_Page("IČO: 26161516, IČO: 49620592, IČO: 45274649")]
+    stage_company(result, Context(pdf_path=Path("report.pdf"), options=PipelineOptions(), doc=doc))  # type: ignore[arg-type]
+    assert asked == ["26161516"] and result.statements.metadata.ico is None
 
 
 def test_text_mode_on_scan_fails_read(tiny_pdf, tmp_path):

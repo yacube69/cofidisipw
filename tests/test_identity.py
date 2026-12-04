@@ -5,7 +5,7 @@ below "Obchodní firma nebo jiný název účetní jednotky" (a scan of an annua
 the form, the name of the company at the head of each page of an audited statement.
 """
 
-from src.extraction.identity import company_identity, find_ico, find_name
+from src.extraction.identity import company_identity, document_icos, find_ico, find_name, has_legal_form
 from src.extraction.parser import _narrow, identify
 from src.extraction.types import PageWords, Word
 from src.line_items import load_dictionary
@@ -152,3 +152,21 @@ def test_accruals_of_d_are_not_taken_into_receivables_by_a_tie():
     assert [m.key for m in _narrow(ties, c_line, codes)] == ["accruals_in_receivables"]
     no_code = ParsedLine(page=14, kind="assets", code="", label="Časové rozlišení aktiv", row="074")
     assert len(_narrow(ties, no_code, codes)) == len(ties)
+
+
+def test_the_icos_after_their_label_anywhere_in_the_pdf_the_most_frequent_first():
+    """CIPW-75: an annual report prints the IČOs of its parent, subsidiaries and auditor too."""
+    texts = [
+        "Výroční zpráva 2025",
+        "Auditor: Deloitte Audit s.r.o., IČO: 49620592. DIČ: CZ26161516",
+        "Obchodní firma: Mondi Štětí a.s., IČ 261 61 516; identifikační číslo 26161516",
+        "Company ID No. 24729035, tel. 26161517, IČO 26161517 (wrong check digit), datum 31122025",
+    ]
+    assert document_icos(texts) == [("26161516", 3), ("49620592", 2), ("24729035", 4)]
+    assert document_icos(texts, limit=1) == [("26161516", 3)]
+
+
+def test_a_company_has_a_legal_form_a_person_or_a_ministry_none():
+    assert has_legal_form("ČEZ, a. s.") and has_legal_form("Česká pošta, s.p.") and has_legal_form("Siemens, s.r.o.")
+    assert not has_legal_form("Irena Tománková") and not has_legal_form("Ministerstvo financí")
+    assert not has_legal_form(None)

@@ -298,3 +298,36 @@ def _conf(pw: PageWords, name: str) -> float:
 def company_identity(page_words: list[PageWords]) -> tuple[str | None, str | None]:
     """(name, IČO) as the statement pages print them; None where they do not."""
     return find_name(page_words), find_ico(page_words)
+
+
+# ------------------------------------------------------------------------------------ the rest of the PDF (CIPW-75)
+
+# an IČO after its label in the text of any page: an annual report prints the company's own on its first pages or
+# in the notes, but also those of its parent, subsidiaries, auditor and ministries; which is the company's own only
+# ARES can tell (the company stage, `src/pipeline.py`)
+_DOCUMENT_ICO = re.compile(
+    r"(?<!\w)(?:i[čc]o?|identifika[čc]n[íi]\s+[čc][íi]slo(?:\s+osoby)?|identification\s+(?:no|number)|company\s+id"
+    r"(?:\s+no)?|id\s+no)\s*[:.]?\s*((?:\d\s?){8})(?!\d)",
+    re.IGNORECASE,
+)
+
+
+def document_icos(texts: list[str], limit: int = 8) -> list[tuple[str, int]]:
+    """(IČO, the first page that prints it) of the valid IČOs after their label in these page texts, the most
+    frequent first, then the earliest; at most `limit`."""
+    count: dict[str, int] = {}
+    first: dict[str, int] = {}
+    for page, text in enumerate(texts, 1):
+        for m in _DOCUMENT_ICO.finditer(text):
+            ico = re.sub(r"\s", "", m.group(1))
+            if valid_ico(ico):
+                count[ico] = count.get(ico, 0) + 1
+                first.setdefault(ico, page)
+    ranked = sorted(count, key=lambda ico: (-count[ico], first[ico]))
+    return [(ico, first[ico]) for ico in ranked[:limit]]
+
+
+def has_legal_form(name: str | None) -> bool:
+    """The name has the legal form of a company ("ČEZ, a. s.", "Česká pošta, s.p."); a person or a ministry has
+    none."""
+    return bool(name and _LEGAL_FORM.search(name))

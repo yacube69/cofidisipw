@@ -81,6 +81,10 @@ const NOTE: Rule[] = [
   // the notes of the steps (About this result)
   [/^ARES, saved answer of (.+)$/, (m) => `ARES, uložená odpověď z ${m[1]}`],
   [/^no IČO on the statement or in the file name$/, () => "IČO není ve výkazu ani v názvu souboru"],
+  [/^no IČO on the statement, elsewhere in the PDF or in the file name$/, () => "IČO není ve výkazu, jinde v PDF ani v názvu souboru"],
+  [/^IČO from page (\d+) of the PDF \(ARES' name for it is on the statement pages\); (.+)$/s,
+    (m, names) => `IČO ze strany ${m[1]} PDF (název, který k němu uvádí ARES, je na stranách výkazu); ${note(m[2], names)}`],
+  [/^IČO from the file name; (.+)$/s, (m, names) => `IČO z názvu souboru; ${note(m[1], names)}`],
   [/^(full|text layer) locator$/, (m) => (m[1] === "full" ? "hledání ve všech stranách" : "hledání v textové vrstvě")],
   [/^nothing to re-read$/, () => "není co číst znovu"],
   [/^disabled in the settings$/, () => "vypnuto v nastavení"],

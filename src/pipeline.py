@@ -35,6 +35,7 @@ from pathlib import Path
 import pymupdf
 import pytesseract
 
+from src.extraction.identity import document_icos, has_legal_form
 from src.extraction.locate import locate_one_set
 from src.extraction.numbers import detect_currency, detect_format, detect_unit
 from src.extraction.parallel import pmap
@@ -42,7 +43,7 @@ from src.extraction.parser import parse_statements
 from src.extraction.reading import read_page
 from src.extraction.reread import reread
 from src.inputcheck import InputRejected, open_pdf
-from src.integrations.ares import lookup, name_differs
+from src.integrations.ares import Company, lookup, name_differs, plain_name
 from src.line_items import load_dictionary
 from src.ratios.bankruptcy import compute_bankruptcy
 from src.ratios.benchmarks import SOURCE as BENCHMARK_SOURCE
@@ -185,9 +186,7 @@ def stage_parse(result: Result, ctx: Context) -> StageStatus:
     result.statements = parse_statements(result.page_words, result.pages)
     meta = result.statements.metadata
     meta.source_file = ctx.pdf_path.name
-    parts = ctx.pdf_path.stem.split("_")  # ICO_year_type.pdf
-    if meta.ico is None and parts[0].isdigit() and len(parts[0]) == 8:
-        meta.ico = parts[0]
+    parts = ctx.pdf_path.stem.split("_")  # ICO_year_type.pdf; the IČO of the name is the company stage's last resort
     currency = detect_currency("\n".join(pw.text for pw in result.page_words))
     if currency:
         meta.currency = currency  # the report names it instead of "Kč" (inputs, fallback, PDF)
@@ -227,13 +226,29 @@ def _few_values(result: Result) -> list[str]:
 
 def stage_company(result: Result, ctx: Context) -> StageStatus:
     """CIPW-44: name, legal form, address, industry (CZ-NACE) and size of the company from ARES by its IČO, and a
-    warning when ARES does not know the IČO or names another company than the statement (a misread IČO)."""
+    warning when ARES does not know the IČO or names another company than the statement (a misread IČO).
+
+    The IČO is the one the statement pages print (CIPW-73); else one printed elsewhere in the PDF that ARES confirms
+    (`_ico_elsewhere`, CIPW-75); else, last, the 8 digits the file name starts with (`26161516_2025_statement.pdf`,
+    the files of our dataset). The note says where it came from when not from the statement."""
     meta = result.statements.metadata
+    source, found = "", None
+    if not meta.ico and ctx.doc is not None:
+        try:
+            found = _ico_elsewhere(result, ctx)
+        except Exception as exc:  # the search is a help: a failure leaves the file name
+            result.warnings.append(f"company: the rest of the PDF could not be searched for the IČO ({exc})")
+        if found:
+            meta.ico = found.ico
+            source = f"IČO from page {found.page} of the PDF (ARES' name for it is on the statement pages); "
+    named = _file_name_ico(ctx.pdf_path)
+    if not meta.ico and named:
+        meta.ico, source = named, "IČO from the file name; "
     if not meta.ico:
-        ctx.notes["company"] = "no IČO on the statement or in the file name"
+        ctx.notes["company"] = "no IČO on the statement, elsewhere in the PDF or in the file name"
         return "skipped"
-    result.company, note = lookup(meta.ico, ctx.settings)
-    ctx.notes["company"] = note
+    result.company, note = (found.company, found.note) if found else lookup(meta.ico, ctx.settings)
+    ctx.notes["company"] = source + note
     if result.company is None and ("check digit" in note or "not in ARES" in note):
         result.warnings.append(f"company: {note}; enter the right IČO")
     elif result.company is not None and name_differs(meta.company_name, result.company.name):
@@ -242,6 +257,41 @@ def stage_company(result: Result, ctx: Context) -> StageStatus:
             "check the IČO"
         )
     return "ok"
+
+
+def _file_name_ico(path: Path) -> str | None:
+    first = path.stem.split("_")[0]
+    return first if first.isdigit() and len(first) == 8 else None
+
+
+@dataclass
+class _Found:
+    ico: str
+    page: int
+    company: Company
+    note: str
+    name: str  # without legal form and punctuation (`plain_name`)
+
+
+def _ico_elsewhere(result: Result, ctx: Context) -> _Found | None:
+    """CIPW-75: the IČO of an annual report whose statement pages do not print it (audited statements in their own
+    layout), from the rest of the PDF. Such a report prints many IČOs: of the parent, the subsidiaries, the auditor,
+    ministries. One counts only when ARES gives it a company name (with its legal form) that the statement pages
+    print, and only when one such name is left: a name inside a longer one is the parent of the group ("ČEZ" in
+    "ČEZ Distribuce"). Searched in the text layer only; the pages of a scan are not read again."""
+    texts = [page.get_text() for page in ctx.doc]
+    statement = [pw.text for pw in result.page_words] + [result.statements.metadata.company_name or ""]
+    printed = f" {plain_name(' '.join(statement))} "
+    confirmed: list[_Found] = []
+    for ico, page in document_icos(texts):
+        company, note = lookup(ico, ctx.settings)
+        if note.startswith(("ARES not reachable", "ARES answered HTTP")):
+            break  # no more waiting for an ARES that does not answer
+        name = plain_name(company.name) if company and has_legal_form(company.name) else ""
+        if len(name) >= 3 and f" {name} " in printed:
+            confirmed.append(_Found(ico, page, company, note, name))  # type: ignore[arg-type]
+    own = [c for c in confirmed if not any(c.name != o.name and f" {c.name} " in f" {o.name} " for o in confirmed)]
+    return own[0] if len(own) == 1 else None
 
 
 def stage_validate(result: Result, ctx: Context) -> StageStatus:
