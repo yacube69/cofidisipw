@@ -227,6 +227,13 @@ export default function App() {
     setResult(values.length === 1 ? await api.correct(result.id, values[0]) : await api.correctAll(result.id, values));
   }, [result]);
   const correct = useCallback((row: ValueRow, czk: number) => save([{ key: row.key, period: row.period, value: czk }]), [save]);
+  // CIPW-76: the IČO entered by hand; the API looks the company up in ARES and computes everything again
+  const enterIco = useCallback(async (ico: string) => {
+    if (!result) throw new Error("no result");
+    const fresh = await api.setIco(result.id, ico);
+    setResult(fresh);
+    return fresh;
+  }, [result]);
 
   // the names of the lines are those of the language shown
   const rows = useMemo(() => (result ? valueRows(result, dictionary) : []), [result, dictionary, language]);
@@ -297,6 +304,7 @@ export default function App() {
           canVerify={canAnalyse}
           onDelete={shown.sample === false && deletable(shown.owner) ? () => remove(shown.id, shown.file) : undefined}
           onRetry={again ? (pages) => add([again.file], again.scope, pages) : undefined}
+          onIco={canAnalyse ? enterIco : undefined}
         />
       )}
       {shown && route.page === "result" && route.view === "statement" && (

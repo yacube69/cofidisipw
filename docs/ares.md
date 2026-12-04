@@ -52,6 +52,10 @@ An ARES that does not answer is asked once, not once per IČO. Offline, only sav
 
 On every digital PDF of the dataset, with the IČO of the statement pages left out, the rule gives 29 right, 0 wrong and none in the rest.
 
+### The IČO entered by hand (CIPW-76)
+
+When neither the PDF nor the file name gives an IČO, or ARES does not know the one found, there is no industry, so no industry benchmarks. The app then asks for the IČO (`docs/app.md`); `POST /api/results/{id}/company` looks it up (`corrections.enter_ico`) and computes the result again. It is kept in `audit.ico_entries`.
+
 ## Where the data comes from
 
 | Order | Source | When |

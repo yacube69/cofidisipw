@@ -190,6 +190,14 @@ export interface Correction {
   reason: string | null;
 }
 
+// An IČO entered by hand (src/result.py IcoEntry, CIPW-76)
+export interface IcoEntry {
+  old: string | null;
+  new: string;
+  by: string | null;
+  at: string;
+}
+
 // What produced the result (src/result.py Audit, CIPW-45)
 export interface Audit {
   run_id: string;
@@ -211,6 +219,7 @@ export interface Audit {
   log_file: string | null;
   user?: string | null; // who analysed the file (CIPW-62)
   corrections: Correction[];
+  ico_entries?: IcoEntry[]; // CIPW-76; missing in results made before
 }
 
 /** The company in the public register ARES by the IČO of the statement (CIPW-44). */

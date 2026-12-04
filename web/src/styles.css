@@ -512,6 +512,11 @@ dialog.about {
 dialog.about::backdrop { background: rgb(15 20 28 / 0.5); }
 dialog.about .card-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
 dialog.about h2 { font-size: 20px; }
+dialog.ico-dialog { width: min(520px, calc(100vw - 32px)); }
+dialog.ico-dialog p { margin: 0 0 10px; }
+dialog.ico-dialog input { max-width: 220px; font-size: 16px; letter-spacing: 0.04em; }
+dialog.ico-dialog .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.meta .link { font-size: inherit; }
 dl.audit { display: grid; grid-template-columns: max-content 1fr; gap: 7px 18px; }
 dl.audit dt { color: var(--muted); }
 dl.audit dd { margin: 0; overflow-wrap: anywhere; }

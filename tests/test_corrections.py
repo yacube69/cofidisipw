@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from src.api import app
-from src.corrections import NoSuchValue, correct
+from src.corrections import NoSuchValue, correct, enter_ico
 from src.report.pdf import render_report
 from src.result import Result
 from src.settings import get_settings
@@ -104,3 +104,47 @@ def test_the_api_stores_a_correction_and_returns_the_new_result(tmp_path):
 
     assert client.post(url, json={"key": "nope", "period": "current", "value": 1}).status_code == 404
     assert client.post(url, json={"key": "total_assets", "period": "later", "value": 1}).status_code == 422
+
+
+# ---------------------------------------------------------------------------------------------- the IČO by hand
+
+
+def test_an_ico_entered_by_hand_brings_the_company_its_industry_and_the_benchmarks(mondi):
+    """CIPW-76: without an IČO there is no industry, so the industry benchmarks are missing from the assessment."""
+    mondi.statements.metadata.ico, mondi.company = None, None
+    mondi.warnings = [w for w in mondi.warnings if not w.startswith("company: ")] + ["company: something old"]
+    mondi = correct(mondi, "current_assets", "current", mondi.statements.value("current_assets", "current").value)
+    assert mondi.benchmarks["nace"] is None and not mondi.benchmarks["industry_benchmarks"]
+
+    fixed = enter_ico(mondi, "261 61 516", by="analyst")
+    assert fixed.statements.metadata.ico == "26161516" and fixed.company.name == "Mondi Štětí a.s."
+    assert fixed.benchmarks["nace"] == fixed.company.nace and fixed.benchmarks["industry_benchmarks"]
+    assert [(e.old, e.new, e.by) for e in fixed.audit.ico_entries] == [(None, "26161516", "analyst")]
+    assert not [w for w in fixed.warnings if w.startswith("company: ")]
+    stage = next(s for s in fixed.stages if s.stage == "company")
+    assert stage.status == "ok" and stage.note.startswith("IČO entered by hand; ")
+    assert fixed.report["source"] == "rules" and mondi.statements.metadata.ico is None  # a copy
+    assert fixed.audit.corrections == mondi.audit.corrections  # the corrections stay
+
+
+@pytest.mark.parametrize(("ico", "message"), [("2616151", "An IČO has 8 digits"), ("CZ26161516", "An IČO has 8 digits"),
+                                              ("26161517", "IČO 26161517 has a wrong check digit")])  # fmt: skip
+def test_an_ico_needs_8_digits_and_its_check_digit(mondi, ico, message):
+    with pytest.raises(ValueError, match=message):
+        enter_ico(mondi, ico)
+
+
+def test_the_api_takes_the_ico_and_returns_the_result_with_its_company(tmp_path):
+    client = TestClient(app)
+    pdf = make_digital_pdf(tmp_path / "statement.pdf")
+    with pdf.open("rb") as f:
+        view = client.post("/api/analyse", files={"file": (pdf.name, f, "application/pdf")}).json()
+    url = f"/api/results/{view['id']}/company"
+    response = client.post(url, json={"ico": "26161516"})
+    assert response.status_code == 200, response.text
+    fixed = response.json()
+    assert fixed["statements"]["metadata"]["ico"] == "26161516" and fixed["company"]["name"] == "Mondi Štětí a.s."
+    assert fixed["audit"]["ico_entries"][0]["new"] == "26161516"
+    assert client.get(f"/api/results/{view['id']}").json()["company"]["name"] == "Mondi Štětí a.s."
+    bad = client.post(url, json={"ico": "26161517"})
+    assert bad.status_code == 422 and bad.json()["detail"] == "IČO 26161517 has a wrong check digit"

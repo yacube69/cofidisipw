@@ -249,14 +249,22 @@ def stage_company(result: Result, ctx: Context) -> StageStatus:
         return "skipped"
     result.company, note = (found.company, found.note) if found else lookup(meta.ico, ctx.settings)
     ctx.notes["company"] = source + note
+    result.warnings.extend(company_warnings(result, note))
+    return "ok"
+
+
+def company_warnings(result: Result, note: str) -> list[str]:
+    """What the user must know about the company of the result: ARES does not know its IČO, or names another
+    company than the statement (a misread IČO). The IČO entered by hand gets the same (`corrections.enter_ico`)."""
+    meta = result.statements.metadata
     if result.company is None and ("check digit" in note or "not in ARES" in note):
-        result.warnings.append(f"company: {note}; enter the right IČO")
-    elif result.company is not None and name_differs(meta.company_name, result.company.name):
-        result.warnings.append(
+        return [f"company: {note}; enter the right IČO"]
+    if result.company is not None and name_differs(meta.company_name, result.company.name):
+        return [
             f"company: the statement names {meta.company_name!r}, ARES {result.company.name!r} for IČO {meta.ico}; "
             "check the IČO"
-        )
-    return "ok"
+        ]
+    return []
 
 
 def _file_name_ico(path: Path) -> str | None:

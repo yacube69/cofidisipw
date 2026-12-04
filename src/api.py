@@ -24,6 +24,7 @@ Endpoints (all under /api; with `auth.mode: local` every one but health and auth
     POST /results/import               open a saved analysis again: stored like an uploaded file, nothing read again
     POST /results/{id}/corrections     confirm or correct one value by hand (CIPW-42) -> everything after reading again
     POST /results/{id}/corrections/batch  the same for several values of one check (CIPW-65)
+    POST /results/{id}/company         the IČO entered by hand when the PDF gave none (CIPW-76) -> ARES, benchmarks
     GET  /results/{id}/review          what is left to verify: failed checks and doubted values (CIPW-65)
     POST /results/{id}/trial           the checks with other amounts, without saving them (CIPW-65)
 
@@ -54,7 +55,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from src.auth import ANONYMOUS, COOKIE, Role, Sessions, Throttle, User, Users, ensure_admin
-from src.corrections import NoSuchValue, correct
+from src.corrections import NoSuchValue, correct, enter_ico
 from src.inputcheck import InputRejected, NotAPdf, open_pdf
 from src.integrations.ares import lookup
 from src.line_items import load_dictionary
@@ -510,6 +511,24 @@ def add_corrections(result_id: str, body: CorrectionsIn, user: Analyst) -> dict:
             result = correct(result, c.key, c.period, c.value, c.reason, by=user.name, settings=SETTINGS)
     except NoSuchValue as exc:
         raise HTTPException(404, exc.args[0]) from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    fixed = Stored(result, stored.pdf, stored.owner, stored.sample)
+    _remember(result_id, fixed)
+    return _view(result_id, fixed)
+
+
+class IcoIn(BaseModel):
+    ico: str = Field(min_length=1, max_length=16, description="The IČO of the company: 8 digits, spaces allowed.")
+
+
+@app.post("/api/results/{result_id}/company")
+def set_company(result_id: str, body: IcoIn, user: Analyst) -> dict:
+    """The IČO entered by hand when the PDF gave none or one ARES does not know (CIPW-76): the company from ARES,
+    its industry and the industry benchmarks, everything after the reading computed again and stored."""
+    stored = _get(result_id, user)
+    try:
+        result = enter_ico(stored.result, body.ico, by=user.name, settings=SETTINGS)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     fixed = Stored(result, stored.pdf, stored.owner, stored.sample)

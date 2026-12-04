@@ -104,6 +104,17 @@ export function About({ result }: { result: ResultView }) {
               </Row>
               <Row label="Python">{a.python_version}</Row>
               <Row label={t("Run log")}><span className="mono">{a.log_file ?? t("not written")}</span></Row>
+              {(a.ico_entries ?? []).length > 0 && (
+                <Row label={t("IČO entered by hand")}>
+                  <ul className="plain">
+                    {a.ico_entries!.map((e, i) => (
+                      <li key={i}>
+                        {e.old ? `${e.old} → ${e.new}` : e.new}{e.by && `, ${t("by {name}", { name: e.by })}`}, {when(e.at)}
+                      </li>
+                    ))}
+                  </ul>
+                </Row>
+              )}
               <Row label={t("Manual corrections")}>
                 {a.corrections.length === 0 ? t("None") : (
                   <ul className="plain">

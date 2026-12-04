@@ -256,6 +256,23 @@ export const CS: Record<string, string> = {
   "Run log": "Log běhu",
   "not written": "nezapsán",
   "Manual corrections": "Ruční opravy",
+  "IČO entered by hand": "IČO zadané ručně",
+  "Enter the IČO": "Zadat IČO",
+  "Enter another IČO": "Zadat jiné IČO",
+  "IČO not found": "IČO nenalezeno",
+  "ARES does not know this IČO": "ARES toto IČO nezná",
+  "ARES has no company for IČO {ico}, so Fides does not know the company's industry (CZ-NACE).":
+    "ARES k IČO {ico} žádnou firmu nemá, takže Fides nezná obor podnikání (CZ-NACE).",
+  "Fides found no IČO on the statement, elsewhere in the PDF or in the file name, so it does not know the company's industry (CZ-NACE).":
+    "Fides nenašel IČO ve výkazu, jinde v PDF ani v názvu souboru, takže nezná obor podnikání (CZ-NACE).",
+  "Without the industry there is no comparison with the industry, and the assessment does not take it into account. Enter the IČO: Fides looks the company up in ARES and computes the comparison and the assessment again.":
+    "Bez oboru chybí srovnání s oborem a hodnocení s ním nepočítá. Zadejte IČO: Fides vyhledá firmu v ARES a srovnání i hodnocení spočítá znovu.",
+  "8 digits, e.g. 26161516": "8 číslic, např. 26161516",
+  "An IČO has 8 digits and a valid check digit": "IČO má 8 číslic a platnou kontrolní číslici",
+  "Looking it up in ARES…": "Hledám v ARES…",
+  "Look up and compute again": "Vyhledat a spočítat znovu",
+  "Continue without the IČO": "Pokračovat bez IČO",
+  "ARES has no company for this IČO": "ARES k tomuto IČO žádnou firmu nemá",
   "confirmed {x}": "potvrzeno {x}",
   "by {name}": "uživatel {name}",
   "Company in ARES": "Firma v ARES",

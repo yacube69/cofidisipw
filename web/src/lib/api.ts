@@ -60,6 +60,8 @@ export const api = {
   /** Several values of one check together (the review desk, CIPW-65). */
   correctAll: (id: string, values: Amount[]) =>
     post(`/api/results/${encodeURIComponent(id)}/corrections/batch`, { values }).then((r) => json<ResultView>(r)),
+  /** The IČO entered by hand (CIPW-76): the company from ARES, its industry and benchmarks, everything computed again. */
+  setIco: (id: string, ico: string) => post(`/api/results/${encodeURIComponent(id)}/company`, { ico }).then((r) => json<ResultView>(r)),
   review: (id: string) => fetch(`/api/results/${encodeURIComponent(id)}/review`).then((r) => json<ReviewTask[]>(r)),
   /** The checks with other amounts; nothing is saved. */
   trial: (id: string, values: Amount[]) =>

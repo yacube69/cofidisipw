@@ -10,10 +10,13 @@ amount gives the rule-based assessment, a confirmed one keeps the AI report whil
 
 from __future__ import annotations
 
-from src.pipeline import recompute
-from src.result import Correction, Result
+import re
+
+from src.integrations.ares import lookup, valid_ico
+from src.pipeline import company_warnings, recompute
+from src.result import Correction, IcoEntry, Result, StageRun
 from src.schema import Period
-from src.settings import Settings
+from src.settings import Settings, get_settings
 
 CONFIRMED_BY = "a person in the app"
 
@@ -51,3 +54,31 @@ def correct(
     target.confirmed_by = CONFIRMED_BY
     target.note = "confirmed by hand" if confirmed else f"corrected by hand, read as {target.raw or old!r}"
     return recompute(fixed, settings, keep_report=confirmed)  # a confirmed value keeps the AI report
+
+
+def enter_ico(result: Result, ico: str, by: str | None = None, settings: Settings | None = None) -> Result:
+    """A copy of the result with the IČO entered by hand (CIPW-76), when the PDF gave none or one ARES does not
+    know: the company from ARES with its industry, then everything after the reading computed again, the industry
+    benchmarks with it. The assessment becomes the rule-based one, as after a corrected amount. Kept in
+    `Result.audit.ico_entries`. Raises ValueError for anything but 8 digits with a valid check digit."""
+    if result.audit is None:
+        raise ValueError("a result without its audit block cannot record an IČO")
+    ico = re.sub(r"\s", "", ico)
+    if not re.fullmatch(r"\d{8}", ico):
+        raise ValueError("An IČO has 8 digits")
+    if not valid_ico(ico):
+        raise ValueError(f"IČO {ico} has a wrong check digit")
+    settings = settings or get_settings()
+    fixed = result.model_copy(deep=True)
+    meta = fixed.statements.metadata
+    fixed.audit.ico_entries.append(IcoEntry(old=meta.ico, new=ico, by=by))  # type: ignore[union-attr]
+    meta.ico = ico
+    fixed.company, note = lookup(ico, settings)
+    fixed.warnings = [w for w in fixed.warnings if not w.startswith("company: ")] + company_warnings(fixed, note)
+    run = StageRun(stage="company", status="ok", note=f"IČO entered by hand; {note}")
+    stages = [s.stage for s in fixed.stages]
+    if "company" in stages:
+        fixed.stages[stages.index("company")] = run
+    else:
+        fixed.stages.append(run)
+    return recompute(fixed, settings)

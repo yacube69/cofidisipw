@@ -12,6 +12,7 @@ import type { LineDef, Rating, ResultView, StatementPages } from "../types";
 import { About } from "./About";
 import { Bridge, RatioBars, Structure } from "./Charts";
 import { Gauge } from "./Gauge";
+import { IcoDialog } from "./IcoDialog";
 import { PageSource } from "./PageSource";
 import { RetryWithPages } from "./RetryWithPages";
 import { MockBanner, Status } from "./ui";
@@ -24,6 +25,8 @@ interface Props {
   onDelete?: () => void;
   /** Read the file again with the pages of the statements entered by hand (CIPW-46). */
   onRetry?: (pages: StatementPages) => void;
+  /** Enter the IČO by hand when ARES gave no company (CIPW-76); the result comes back computed again. */
+  onIco?: (ico: string) => Promise<ResultView>;
 }
 
 const risk = (r: Rating) => ({ high: t("High risk"), medium: t("Medium risk"), low: t("Low risk") })[r];
@@ -35,7 +38,7 @@ const plainName = (s: string) => s.toLocaleLowerCase("cs").replace(/[^\p{L}\p{N}
 const sameName = (a: string, b: string | null) => b !== null && plainName(a) === plainName(b);
 const OPEN_NOTES = 2;
 
-export function CaseFile({ result, rows, dictionary, canVerify, onDelete, onRetry }: Props) {
+export function CaseFile({ result, rows, dictionary, canVerify, onDelete, onRetry, onIco }: Props) {
   const list = useMemo(() => claims(result, rows), [result, rows]);
   const [picked, setPicked] = useState<{ claim: string; source: number }>({ claim: "", source: 0 });
   const claim = list.find((c) => c.id === picked.claim) ?? list.find((c) => c.doubtful) ?? list[0] ?? null;
@@ -66,7 +69,7 @@ export function CaseFile({ result, rows, dictionary, canVerify, onDelete, onRetr
             {nameFromAres && !printed && <span>{t("Name from ARES")}</span>}
             {nameFromAres && printed && !sameName(printed, name) && <span>{t("Name from ARES; the statement reads “{name}”", { name: printed })}</span>}
             {!nameFromAres && !printed && <span>{t("Name not printed on the statement")}</span>}
-            <span>IČO {meta.ico || "–"}</span>
+            <span>IČO {meta.ico || "–"}{onIco && !company && result.ratios && <> <IcoDialog key={result.id} result={result} onSave={onIco} /></>}</span>
             {company?.nace && <span title={`CZ-NACE ${company.nace}, ${t("section")} ${company.nace_section ?? "–"}`}>{company.nace_name ?? `CZ-NACE ${company.nace}`}</span>}
             {company?.employees && <span>{company.employees}</span>}
             <span>{t("Balance sheet date")} {formatDate(meta.period_end)}</span>

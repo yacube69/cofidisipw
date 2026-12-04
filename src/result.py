@@ -50,6 +50,16 @@ class Correction(BaseModel):
     reason: str | None = None
 
 
+class IcoEntry(BaseModel):
+    """An IČO entered by hand in the app (CIPW-76), when the PDF gave none or one ARES does not know. Without it
+    there is no company from ARES, so no industry (CZ-NACE) and no industry benchmarks."""
+
+    old: str | None = Field(description="The IČO before, None when the PDF gave none.")
+    new: str
+    by: str | None = None
+    at: datetime = Field(default_factory=datetime.now)
+
+
 class Audit(BaseModel):
     """What produced this result (CIPW-45): enough to reproduce it and to explain it."""
 
@@ -72,6 +82,7 @@ class Audit(BaseModel):
     log_file: str | None = Field(None, description="JSON-lines log of this run, relative to the repository root.")
     user: str | None = Field(None, description="Who analysed the file (CIPW-62); None without sign-in.")
     corrections: list[Correction] = Field(default_factory=list)
+    ico_entries: list[IcoEntry] = Field(default_factory=list, description="IČOs entered by hand (CIPW-76).")
 
 
 class LLMUsage(BaseModel):

@@ -366,6 +366,70 @@ describe("Case file", () => {
   });
 });
 
+describe("IČO by hand (CIPW-76)", () => {
+  // the sample as it would be without an IČO: no company from ARES, so no industry
+  const noIco = () => {
+    const view = { ...sampleView(), company: null, display_name: "Mondi Štětí a.s.", name_source: "statement" };
+    view.statements.metadata.ico = null;
+    return view;
+  };
+  const dialog = () => document.querySelector("dialog.ico-dialog") as HTMLDialogElement;
+
+  it("asks for the IČO when the PDF gave none, looks the company up and shows it", async () => {
+    const calls = serve((url, init) => {
+      if (url === "/api/results/mondi-2025/company" && init?.method === "POST") return sampleView();
+      if (url === "/api/results/mondi-2025") return noIco();
+      return undefined;
+    });
+    window.location.hash = "#/r/mondi-2025";
+    render(<App />);
+    await waitFor(() => expect(dialog()?.open).toBe(true));
+    const box = within(dialog());
+    expect(box.getByText(/found no IČO on the statement, elsewhere in the PDF or in the file name/)).toBeTruthy();
+    const input = box.getByRole("textbox", { hidden: true });
+    const submit = box.getByRole("button", { name: "Look up and compute again", hidden: true }) as HTMLButtonElement;
+    fireEvent.change(input, { target: { value: "26161517" } });
+    expect(box.getByText("An IČO has 8 digits and a valid check digit")).toBeTruthy();
+    expect(submit.disabled).toBe(true);
+    fireEvent.change(input, { target: { value: "261 61 516" } });
+    expect(submit.disabled).toBe(false);
+    fireEvent.click(submit);
+    await waitFor(() => expect(dialog()).toBeNull()); // the company is known: no dialog, no button
+    expect(calls.find((c) => c.url === "/api/results/mondi-2025/company")?.body).toEqual({ ico: "26161516" });
+    expect(screen.getByText("IČO 26161516")).toBeTruthy();
+  });
+
+  it("does not open again by itself after continuing without the IČO; the button next to the IČO opens it", async () => {
+    serve((url) => (url === "/api/results/mondi-2025" ? noIco() : undefined));
+    window.location.hash = "#/r/mondi-2025";
+    const first = render(<App />);
+    await waitFor(() => expect(dialog()?.open).toBe(true));
+    fireEvent.click(within(dialog()).getByRole("button", { name: "Continue without the IČO", hidden: true }));
+    expect(dialog().open).toBe(false);
+    first.unmount();
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Enter the IČO" }));
+    expect(dialog().open).toBe(true);
+  });
+
+  it("says when ARES has no company for the IČO entered", async () => {
+    const unknown = { ...noIco(), stages: [{ stage: "company", status: "ok", seconds: 0, note: "IČO entered by hand; IČO 12345679 is not in ARES" }] };
+    unknown.statements.metadata.ico = "12345679";
+    serve((url, init) => {
+      if (url.endsWith("/company") && init?.method === "POST") return unknown;
+      if (url === "/api/results/mondi-2025") return noIco();
+      return undefined;
+    });
+    window.location.hash = "#/r/mondi-2025";
+    render(<App />);
+    await waitFor(() => expect(dialog()?.open).toBe(true));
+    fireEvent.change(within(dialog()).getByRole("textbox", { hidden: true }), { target: { value: "12345679" } });
+    fireEvent.click(within(dialog()).getByRole("button", { name: "Look up and compute again", hidden: true }));
+    expect(await within(dialog()).findByText("IČO 12345679 is not in ARES")).toBeTruthy();
+    expect(dialog().open).toBe(true);
+  });
+});
+
 describe("Review desk", () => {
   it("leads through a failed check, tries the amount and saves it", async () => {
     const solved = { ...cashCheck, passed: true, difference: 0 };
