@@ -2,7 +2,7 @@
 # Without internet: `docker load -i fides-<version>.tar.gz` (a file of the GitHub release), then `docker compose up`.
 services:
   fides:
-    image: ghcr.io/yacube69/cofidisipw:1.0.0 # the release; `:main` is the latest build of main (for testing)
+    image: ghcr.io/yacube69/cofidisipw:1.1.0 # the release; `:main` is the latest build of main (for testing)
     build: .
     # the app runs without root rights (uid 10001); on Linux set FIDES_UID / FIDES_GID in .env to the owner of
     # ./outputs (`id -u`, `id -g`), or `sudo chown -R 10001:10001 outputs` (docs/run.md)

@@ -2,7 +2,7 @@
 
 What changed for the people who use Fides, one section per version. The version is set in `pyproject.toml` (the web app's `web/package.json` must match, `tests/test_api.py` checks it). A tag `vX.Y.Z` publishes a GitHub release with the section of that version and the Docker image `ghcr.io/yacube69/cofidisipw:X.Y.Z` (`docs/run.md`).
 
-## Unreleased
+## 1.1.0 — 2026-12-04
 
 ### The app
 
@@ -35,6 +35,18 @@ What changed for the people who use Fides, one section per version. The version 
 ### Delivery
 
 - **Licenses** (CIPW-71): `docs/licenses.md` lists every Python package of the image, the web packages of the app, the system components, the models, fonts and logos, each with its license, and says what needs attention (PyMuPDF under the AGPL-3.0 or a commercial license). A test keeps it equal to the lock files. The image now carries the license of Tesseract.
+
+### Known issues
+
+- **Some annual reports still give no IČO.** Without the file name, 33 of the 84 annual reports of the dataset have none: 15 are scans, and the others print none that ARES confirms for the company of the statement. The case file asks for it (CIPW-76).
+- **A first word written with digits can be lost from the name read on the statement.** The text layer of O2 Czech Republic a.s. prints "02", and the name is read as "Czech Republic a.s". With the IČO, the name from ARES is shown.
+
+### Upgrading from 1.0.0
+
+- **Nothing to change:** the database and `.env` are taken over. `docker-compose.yml` runs `1.1.0`, and the offline image is `fides-1.1.0.tar.gz`.
+- **One new setting,** `llm.timeout_retries` (default 1): a `config/fides.yaml` copied from 1.0.0 without it gets the default.
+- **Stored results open as before.** When one has no IČO, or one ARES does not know, the case file asks for the IČO once. Its written assessment keeps the words it was made with until it is computed again (after a correction or an IČO entered).
+- **AI reports are written with assessment prompt v10 and translation prompt v6.** *About this result* names the prompt of each result, so reports made with v9 can be told apart.
 
 ## 1.0.0 — 2026-11-30
 

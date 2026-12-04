@@ -6,7 +6,7 @@ A step-by-step guide for the team: how to start the web app, open it in the brow
 
 With [Docker Desktop](https://www.docker.com/products/docker-desktop/) installed and running:
 
-1. In a terminal: `docker run --rm -p 8000:8000 -v fides-data:/workspace/outputs ghcr.io/yacube69/cofidisipw:1.0.0`
+1. In a terminal: `docker run --rm -p 8000:8000 -v fides-data:/workspace/outputs ghcr.io/yacube69/cofidisipw:1.1.0`
 2. Wait for `Application startup complete` (the first time the image is downloaded, about 430 MB).
 3. Open **http://localhost:8000**, open a sample or drop a PDF on the list.
 
@@ -42,12 +42,12 @@ Not sure which one? Take **A**: nothing but Docker has to be installed, and the 
 docker pull ghcr.io/yacube69/cofidisipw:main
 ```
 
-**With the repository cloned**, `docker compose up` runs the release named in `docker-compose.yml` (today `1.0.0`) with its settings: it keeps the database (`outputs/fides.db`) and the run logs in `outputs/` and restarts the app with Docker. `docker compose up --build` builds the image from the code you have instead. Stop it with `docker compose down`.
+**With the repository cloned**, `docker compose up` runs the release named in `docker-compose.yml` (today `1.1.0`) with its settings: it keeps the database (`outputs/fides.db`) and the run logs in `outputs/` and restarts the app with Docker. `docker compose up --build` builds the image from the code you have instead. Stop it with `docker compose down`.
 
 **Without internet** (a demo laptop, a server without access to GHCR): every GitHub release has the image as a file, `fides-<version>.tar.gz`, and its `docker-compose.yml`.
 
 ```bash
-docker load -i fides-1.0.0.tar.gz      # once; then the image is on the computer
+docker load -i fides-1.1.0.tar.gz      # once; then the image is on the computer
 docker compose up                      # in the folder with docker-compose.yml
 ```
 
