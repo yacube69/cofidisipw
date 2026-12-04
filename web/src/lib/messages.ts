@@ -94,7 +94,7 @@ const NOTE: Rule[] = [
   [/^nothing to re-read$/, () => "není co číst znovu"],
   [/^disabled in the settings$/, () => "vypnuto v nastavení"],
   [/^(\d+) cells, (\d+) corrected, failing (\d+)→(\d+)$/, (m) => `${m[1]} buněk, ${m[2]} opraveno, nesouhlasících kontrol ${m[3]}→${m[4]}`],
-  [/^offline mode: no LLM call, rule-based assessment$/, () => "režim offline: bez volání LLM, hodnocení podle pravidel"],
+  [/^offline mode: no LLM call, rule-based assessment$/, () => "režim offline: AI se nevolá, hodnocení podle pravidel"],
   [/^rule-based report: its numbers are the data's own$/, () => "report podle pravidel: jeho čísla jsou přímo z dat"],
   [/^(\d+) numbers, (\d+) not in the data$/, (m) => `${m[1]} čísel, ${m[2]} není v datech`],
 ];
