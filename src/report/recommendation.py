@@ -42,7 +42,7 @@ RULE_WHY = {
         "R2": "všechny modely bankrotu se skóre jsou v zóně ohrožení",
         "R3": "jeden model bankrotu je v zóně ohrožení a období končí ztrátou",
         "R4": "nelze vypočítat žádné skóre bankrotu",
-        "R5": "všechny modely bankrotu jsou v bezpečné zóně, období není ztrátové a prošly všechny účetní kontroly",
+        "R5": "všechny modely bankrotu jsou v bezpečné zóně, období není ztrátové a všechny účetní kontroly souhlasí",
         "R6": "neplatí žádné pravidlo pro vysoké riziko, ale signály nedovolují nízké riziko",
         "R7": "bez skóre bankrotu a běžná likvidita je pod 1 (částečné hodnocení)",
         "R8": "bez skóre bankrotu, běžná likvidita je 1 nebo více (částečné hodnocení)",

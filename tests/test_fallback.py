@@ -39,8 +39,8 @@ def test_same_fields_as_the_ai_report_and_marked_as_rules(mondi):
 def test_a_model_in_distress_is_high_risk_and_a_red_flag(mondi):
     report = rule_based_report(mondi)
     assert report["rating"]["value"] == "high"
-    assert "IN05 v pásmu tísně (0,55; ověřit)" in report["red_flags"]  # a score from values to review says so
-    assert any("účetních kontrol neprošlo" in f for f in report["red_flags"])
+    assert "IN05 v zóně ohrožení (0,55; ověřit)" in report["red_flags"]  # a score from values to review says so
+    assert any("Nesouhlasí účetní kontroly (6)" in f for f in report["red_flags"])
     reasoning = report["rating"]["reasoning"]  # the rating module's, in the language of the report (R2)
     assert reasoning.startswith("Všechny modely bankrotu se skóre jsou v zóně ohrožení. ")
     assert "Skóre: IN05 0,55 (zóna ohrožení), Altman Z′ 0,61 (zóna ohrožení)." in reasoning

@@ -65,7 +65,7 @@ const NOTE: Rule[] = [
   [/^(\w+) (current|prior|gross|adjustment): (.+) read again as (.+)$/,
     (m, names) => `${line(m[1], names)} (${PERIOD[m[2]]}): ${m[3]} přečteno znovu jako ${m[4]}`],
   [/^(\w+): sign restored: printed '(.+)', the accounting checks pass with (.+)$/,
-    (m, names) => `${line(m[1], names)}: znaménko obnoveno: vytištěno „${m[2]}“, účetní kontroly sedí s ${m[3]}`],
+    (m, names) => `${line(m[1], names)}: znaménko obnoveno: vytištěno „${m[2]}“, účetní kontroly souhlasí s ${m[3]}`],
   [/^not in the data \((.+)\); the report was written again once, the second is shown$/,
     (m) => `není v datech (${m[1]}); report byl jednou napsán znovu, zobrazuje se druhý`],
   [/^not in the data \((.+)\); the report was written again once, the first is shown, the second was no better$/,
@@ -93,15 +93,16 @@ const NOTE: Rule[] = [
   [/^(full|text layer) locator$/, (m) => (m[1] === "full" ? "hledání ve všech stranách" : "hledání v textové vrstvě")],
   [/^nothing to re-read$/, () => "není co číst znovu"],
   [/^disabled in the settings$/, () => "vypnuto v nastavení"],
-  [/^(\d+) cells, (\d+) corrected, failing (\d+)→(\d+)$/, (m) => `${m[1]} buněk, ${m[2]} opraveno, nesedících kontrol ${m[3]}→${m[4]}`],
+  [/^(\d+) cells, (\d+) corrected, failing (\d+)→(\d+)$/, (m) => `${m[1]} buněk, ${m[2]} opraveno, nesouhlasících kontrol ${m[3]}→${m[4]}`],
   [/^offline mode: no LLM call, rule-based assessment$/, () => "režim offline: bez volání LLM, hodnocení podle pravidel"],
   [/^rule-based report: its numbers are the data's own$/, () => "report podle pravidel: jeho čísla jsou přímo z dat"],
   [/^(\d+) numbers, (\d+) not in the data$/, (m) => `${m[1]} čísel, ${m[2]} není v datech`],
 ];
 
 const STAGE: Record<string, string> = {
-  locate: "hledání stran", read: "čtení", parse: "rozbor", company: "firma", validate: "kontroly", reread: "nové čtení",
-  ratios: "ukazatele", bankruptcy: "modely bankrotu", benchmarks: "srovnání", report: "hodnocení", check_numbers: "kontrola čísel",
+  locate: "hledání stran", read: "čtení", parse: "rozpoznání řádků", company: "firma", validate: "účetní kontroly",
+  reread: "opakované čtení", ratios: "ukazatele", bankruptcy: "modely bankrotu", benchmarks: "srovnání s oborem",
+  report: "hodnocení", check_numbers: "kontrola čísel v textu",
   import: "import",
 };
 
@@ -126,8 +127,8 @@ export function ratioName(key: string, name: string): string {
 // the zones of the bankruptcy models (src/ratios/bankruptcy.py)
 const ZONES: Record<string, string> = {
   "above 1.6 the firm creates value (safe), 0.9–1.6 grey zone, below 0.9 it destroys value (distress)":
-    "nad 1,6 firma tvoří hodnotu (bezpečná zóna), 0,9–1,6 šedá zóna, pod 0,9 hodnotu ničí (zóna tísně)",
-  "above 2.9 safe, 1.23–2.9 grey zone, below 1.23 distress": "nad 2,9 bezpečná zóna, 1,23–2,9 šedá zóna, pod 1,23 zóna tísně",
+    "nad 1,6 firma tvoří hodnotu (bezpečná zóna), 0,9–1,6 šedá zóna, pod 0,9 hodnotu ničí (zóna ohrožení)",
+  "above 2.9 safe, 1.23–2.9 grey zone, below 1.23 distress": "nad 2,9 bezpečná zóna, 1,23–2,9 šedá zóna, pod 1,23 zóna ohrožení",
 };
 
 // names and sources the result gives in English (src/ratios/bankruptcy.py, src/ratios/benchmarks.py)
@@ -161,7 +162,7 @@ export function note(text: string, names: Names = new Map()): string {
 // the accounting checks of src/validation/checks.py by their names
 const CHECK: Record<string, string> = {
   "Liabilities and equity: A + (B + C) + D = total": "Pasiva: A + (B + C) + D = pasiva celkem",
-  "Balance: total assets = total liabilities and equity": "Bilance: aktiva celkem = pasiva celkem",
+  "Balance: total assets = total liabilities and equity": "Bilanční rovnost: aktiva celkem = pasiva celkem",
   "Assets: A + B + C + D = total assets": "Aktiva: A + B + C + D = aktiva celkem",
   "External sources: B + C = B + C total": "Cizí zdroje: B + C = B + C celkem",
   "Equity: A.I + … + A.V − A.VI = A": "Vlastní kapitál: A.I + … + A.V − A.VI = A",
@@ -193,8 +194,8 @@ export function checkName(name: string, names: Names = new Map()): string {
   if (CHECK[name]) return CHECK[name];
   const key = /^(Net = gross − adjustment|Value needs review|Year-over-year change above 500%|Negative value where none is expected) \((\w+)\)$/.exec(name);
   if (key) {
-    const what = { "Net = gross − adjustment": "Netto = brutto − korekce", "Value needs review": "Hodnotu je třeba ověřit",
-      "Year-over-year change above 500%": "Meziroční změna nad 500 %", "Negative value where none is expected": "Záporná hodnota, kde se nečeká" }[key[1]];
+    const what = { "Net = gross − adjustment": "Netto = brutto − korekce", "Value needs review": "Hodnota k ověření",
+      "Year-over-year change above 500%": "Meziroční změna nad 500 %", "Negative value where none is expected": "Neočekávaná záporná hodnota" }[key[1]];
     return `${what} (${line(key[2], names)})`;
   }
   return name;

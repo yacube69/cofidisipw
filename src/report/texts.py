@@ -113,6 +113,7 @@ EN: dict[str, Any] = {
     "billion": "billion",
     "million": "million",
     "days": "days",
+    "pp": "pp",
     "checks_text": "{total} accounting checks, {result}",
     "checks_passed": "all passed",
     "checks_failed": "{count} failed: {names}",
@@ -166,8 +167,8 @@ CS: dict[str, Any] = {
     "criteria_model": "{label}: {score} ({zone})",
     "criteria_equity": "Vlastní kapitál: {value} Kč",
     "criteria_profit": "Výsledek za období: {value} Kč",
-    "criteria_checks_ok": "Účetní kontroly: prošly všechny ({total})",
-    "criteria_checks_failed": "Účetní kontroly: {failed} z {total} neprošlo",
+    "criteria_checks_ok": "Účetní kontroly: všechny souhlasí ({total})",
+    "criteria_checks_failed": "Účetní kontroly: {failed} z {total} nesouhlasí",
     "criteria_flagged": "Skóre je vypočteno z hodnot označených ke kontrole",
     "figures": "Čísla pro posuzovatele (ze vstupu, nepsala je umělá inteligence)",
     "figures_intro": (
@@ -196,7 +197,7 @@ CS: dict[str, Any] = {
         "R4": ("nelze vypočítat skóre bankrotu (obvykle chybí výkaz zisků a ztrát)", "bez hodnocení"),
         "R4_partial": ("nelze vypočítat skóre bankrotu ani běžnou likviditu", "bez hodnocení"),
         "R5": ("každý model bankrotu má skóre a je v bezpečné zóně, období nekončí ztrátou, všechny účetní kontroly "
-               "prošly a žádné skóre není vypočteno z hodnot označených ke kontrole", "nízké riziko"),
+               "souhlasí a žádné skóre není vypočteno z hodnot označených ke kontrole", "nízké riziko"),
         "R6": ("vše ostatní", "střední riziko"),
         "R9": ("kontroluje se po předchozích pravidlech a hodnocení může jen zhoršit: 2 a více ukazatelů s červeným "
                "semaforem dávají vysoké riziko; 1 červený ukazatel nebo 3 a více oranžových dávají nejméně střední "
@@ -208,7 +209,7 @@ CS: dict[str, Any] = {
         "R3": "Model bankrotu je v zóně ohrožení a období končí ztrátou ({value})",
         "scores": "Skóre",
         "R4": "Nelze vypočítat žádné skóre bankrotu, hodnocení proto není určeno",
-        "R5": "Všechny modely bankrotu jsou v bezpečné zóně, období nekončí ztrátou a prošly všechny účetní kontroly",
+        "R5": "Všechny modely bankrotu jsou v bezpečné zóně, období nekončí ztrátou a všechny účetní kontroly souhlasí",
         "R6": "Neplatí žádné pravidlo pro vysoké riziko, ale {why}, proto hodnocení není nízké",
         "R7": "Částečné hodnocení pouze z rozvahy: nelze vypočítat žádné skóre bankrotu a běžná likvidita je pod 1 "
         "({ratio})",
@@ -219,7 +220,7 @@ CS: dict[str, Any] = {
         "why_uncomputed": "nelze vypočítat některý model bankrotu",
         "why_not_safe": "modely bankrotu nejsou všechny v bezpečné zóně",
         "why_loss": "období končí ztrátou",
-        "why_checks": "některá účetní kontrola neprošla",
+        "why_checks": "některá účetní kontrola nesouhlasí",
         "why_doubtful": "některé skóre je vypočteno z hodnot označených ke kontrole",
         "why_mixed": "signály jsou smíšené",
         "caveat": " Vypočteno z hodnot označených ke kontrole.",
@@ -237,9 +238,10 @@ CS: dict[str, Any] = {
     "billion": "mld.",
     "million": "mil.",
     "days": "dne",
+    "pp": "p. b.",
     "checks_text": "Účetní kontroly: {total}, {result}",
-    "checks_passed": "všechny prošly",
-    "checks_failed": "{count} neprošlo: {names}",
+    "checks_passed": "všechny souhlasí",
+    "checks_failed": "{count} nesouhlasí: {names}",
     "review_title": "Posouzení (vyplňte)",
     "review": [
         "Každé číslo v textu odpovídá vstupu",
@@ -280,9 +282,9 @@ CS: dict[str, Any] = {
         "roa": "Rentabilita aktiv (ROA)",
         "roe": "Rentabilita vlastního kapitálu (ROE)",
         "ros": "Rentabilita tržeb (ROS)",
-        "ebitda_margin": "Marže EBITDA",
+        "ebitda_margin": "EBITDA marže",
         "debt_ratio": "Celková zadluženost",
-        "debt_to_equity": "Zadluženost vůči vlastnímu kapitálu",
+        "debt_to_equity": "Míra zadluženosti (D/E)",
         "interest_coverage": "Úrokové krytí",
         "receivables_days": "Doba obratu pohledávek",
         "payables_days": "Doba obratu závazků",
@@ -290,11 +292,11 @@ CS: dict[str, Any] = {
     "model_names": {
         "in05": (
             "IN05 (Neumaierová & Neumaier)",
-            "nad 1,6 firma tvoří hodnotu (bezpečná), 0,9–1,6 šedá zóna, pod 0,9 hodnotu ničí (ohrožení)",
+            "nad 1,6 firma tvoří hodnotu (bezpečná zóna), 0,9–1,6 šedá zóna, pod 0,9 hodnotu ničí (zóna ohrožení)",
         ),
         "altman_z_prime": (
             "Altman Z′ (soukromé firmy)",
-            "nad 2,9 bezpečná, 1,23–2,9 šedá zóna, pod 1,23 ohrožení",
+            "nad 2,9 bezpečná zóna, 1,23–2,9 šedá zóna, pod 1,23 zóna ohrožení",
         ),
     },
 }

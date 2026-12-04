@@ -68,19 +68,19 @@ LABELS = {
         "ratio": "Ukazatel",
         "assessment": "Hodnocení",
         "industry": "Obor",
-        "bankruptcy": "Bankrotní modely",
+        "bankruptcy": "Modely bankrotu",
         "model": "Model",
-        "zone": "Pásmo",
-        "probability": "Pravděpodobnost úpadku",
-        "zones": {"safe": "bezpečí", "grey": "šedá zóna", "distress": "tíseň"},
-        "lights": {"green": "zdravé", "amber": "sledovat", "red": "slabé"},
+        "zone": "Zóna",
+        "probability": "Pravděpodobnost bankrotu",
+        "zones": {"safe": "bezpečná zóna", "grey": "šedá zóna", "distress": "zóna ohrožení"},
+        "lights": {"green": "dobré", "amber": "sledovat", "red": "slabé"},
         "check": "ověřit",
         "industry_note": "Obor: průměr odvětví podle MPO ({period}, čtvrtletní údaje), jen pro orientaci.",
         "data_quality": "Kvalita dat",
         "currency_note": (
             "Výkazy jsou v {currency}, ne v českých korunách: všechny částky jsou v {currency}, bez přepočtu."
         ),
-        "checks": "Účetní kontroly: {passed} z {total} prošlo.",
+        "checks": "Účetní kontroly: {passed} z {total} souhlasí.",
         "review": "Hodnot k ověření: {n}.",
         "corrections": "Ručně ověřeno v aplikaci – potvrzeno: {confirmed}, opraveno: {corrected}.",
         "correction": "{name} ({period}): přečteno {old}, opraveno na {new} tis. Kč",
@@ -118,6 +118,7 @@ LABELS = {
             "receivables_days": "Doba obratu pohledávek",
             "payables_days": "Doba obratu závazků",
         },
+        "model_names": {"altman_z_prime": "Altman Z′ (soukromé firmy)"},
     },
     "en": {
         "title": "Financial assessment",
@@ -437,7 +438,7 @@ def _bankruptcy(result: Result, t: dict, s: Settings) -> str:
     rows = []
     for m in result.bankruptcy.models:
         row = [
-            esc(m.name) + (f" ({esc(m.horizon)})" if m.horizon else ""),
+            esc(t.get("model_names", {}).get(m.key, m.name)) + (f" ({esc(m.horizon)})" if m.horizon else ""),
             number(m.current.score, 2, lang),
             number(m.prior.score, 2, lang),
             t["zones"].get(m.current.zone, "–") if m.current.zone else "–",

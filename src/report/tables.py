@@ -67,7 +67,7 @@ def _ratio(unit: str, entry: dict[str, Any] | None, t: dict[str, Any]) -> str:
 def _change(unit: str, value: float | None, t: dict[str, Any]) -> str:
     if value is None:
         return "–"
-    suffix = {"x": "", "%": " pp", "days": f" {t['days']}"}[unit]
+    suffix = {"x": "", "%": f" {t['pp']}", "days": f" {t['days']}"}[unit]
     return f"{_signed(value, _DECIMALS[unit], t)}{suffix}"
 
 

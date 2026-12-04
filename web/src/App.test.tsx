@@ -619,13 +619,13 @@ describe("Czech (CIPW-70)", () => {
     const verdict = await screen.findByRole("region", { name: "Závěr" });
     expect(within(verdict).getByText("Vysoké riziko")).toBeTruthy();
     expect(within(verdict).getByText("Předběžné")).toBeTruthy();
-    expect(within(verdict).getByText(/20 k ověření\. 6 z 56 účetních kontrol nesedí/)).toBeTruthy();
+    expect(within(verdict).getByText(/20 k ověření\. 6 z 56 účetních kontrol nesouhlasí/)).toBeTruthy();
     expect(screen.getByRole("link", { name: "Ověřit 20 hodnot" })).toBeTruthy();
     const why = screen.getByRole("region", { name: "Proč" });
-    expect(within(why).getByText("Oba modely bankrotu jsou v zóně tísně")).toBeTruthy();
+    expect(within(why).getByText("Oba modely bankrotu jsou v zóně ohrožení")).toBeTruthy();
     expect(within(why).getByText("Zisk klesl o 68 %")).toBeTruthy();
     // what Python wrote, in Czech by its pattern; the lines by the decree
-    expect(screen.getByText(/^nové čtení: Peněžní prostředky \(běžné období\): '20 156' přečteno znovu jako '20186'$/)).toBeTruthy();
+    expect(screen.getByText(/^opakované čtení: Peněžní prostředky \(běžné období\): '20 156' přečteno znovu jako '20186'$/)).toBeTruthy();
     expect(document.documentElement.lang).toBe("cs");
     expect(window.localStorage.getItem("fides-language")).toBe("cs");
 
@@ -639,7 +639,7 @@ describe("Czech (CIPW-70)", () => {
     window.localStorage.setItem("fides-language", "cs");
     serve((url) => (url === "/api/auth/me" ? { mode: "local", user: null } : undefined));
     render(<App />);
-    expect(await screen.findByRole("heading", { name: "Přihlásit" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Přihlásit se" })).toBeTruthy();
     expect(screen.getByLabelText("Uživatelské jméno")).toBeTruthy();
     expect(screen.getByRole("button", { name: "CZ" }).getAttribute("aria-pressed")).toBe("true");
   });
@@ -655,7 +655,7 @@ describe("Czech (CIPW-70)", () => {
 
     window.location.hash = "#/r/mondi-2025/verify";
     render(<App />);
-    expect(await screen.findByRole("heading", { name: "Kontrola nesedí" })).toBeTruthy();
-    expect(screen.getByText(/^K ověření: 1 nesedící kontrola\./)).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Kontrola nesouhlasí" })).toBeTruthy();
+    expect(screen.getByText(/^K ověření: 1 nesouhlasící kontrola\./)).toBeTruthy();
   });
 });

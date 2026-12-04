@@ -7,6 +7,7 @@ What changed for the people who use Fides, one section per version. The version 
 ### The app
 
 - **Czech** (CIPW-70): *CZ / EN* in the top bar and on the sign-in switch the whole app, for the analysts of Cofidis' Czech branch. The choice is remembered; a Czech browser starts in Czech. The lines have the names of the decree, and the frequent warnings, errors and check names of the pipeline are shown in Czech; results, exports and logs stay as they were.
+- **Clearer Czech** (CIPW-77): the Czech texts of the app, the PDF report and the rule-based assessment use one term for each thing: "modely bankrotu", "bezpečná zóna / šedá zóna / zóna ohrožení" (no more "tíseň" or "pásmo tísně"), and an accounting check that "souhlasí / nesouhlasí" (not the colloquial "sedí"). Literal translations that misled are reworded. For example, "Skupině patří 83 % krátkodobých závazků" is now "83 % krátkodobých závazků je vůči skupině", and the *Rating* column of the list is now *Riziko*.
 - **The IČO when the PDF has none** (CIPW-76): when Fides finds no IČO, or ARES does not know it, the case file says so in a dialog and asks for it. Without the IČO there is no industry, so no comparison with the industry, and the assessment would not take it into account. Fides looks the IČO up in ARES and computes the comparison, the rating and the assessment again; *About this result* shows who entered it and when.
 - **Findings of the usability test** (CIPW-66):
   - A file being read has a moving bar and its time.

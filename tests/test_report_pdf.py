@@ -39,9 +39,10 @@ def test_the_report_of_the_sample(settings):
     pages = _pages(render_report(result, settings))
     first = pages[0]
     assert "Cofidis" in first and "Hodnocení finanční situace" in first
-    assert "VYSOKÉ" in first and "IN05 0,55 (tíseň)" in first  # the rating and the bankruptcy zones
+    assert "VYSOKÉ" in first and "IN05 0,55 (zóna ohrožení)" in first  # the rating and the bankruptcy zones
     assert "Aktiva celkem" in first and "29 457 798" in first  # key figures in tis. Kč
     assert "Běžná likvidita" in first and "ověřit" in first  # an input to review: no light
+    assert any("Altman Z′ (soukromé firmy)" in page for page in pages)  # the model's name in Czech too (CIPW-77)
     for i, text in enumerate(pages, 1):  # on every page: the Fides credit and the page number; no mock mark
         assert "Vytvořeno v programu Fides, který vznikl ve spolupráci s ČVUT v rámci projektu IPW." in text
         assert f"Strana {i} z {len(pages)}" in text

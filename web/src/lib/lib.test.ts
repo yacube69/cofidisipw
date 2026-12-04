@@ -258,7 +258,7 @@ describe("Czech (CIPW-70)", () => {
     for (const [key, [one, few, many]] of Object.entries(CS_PLURAL)) {
       const other = holes(key.split("|")[1]);
       expect([holes(few), holes(many)], key).toEqual([other, other]);
-      // the form for 1 may leave the count out ("Účetní kontrola sedí."), nothing else
+      // the form for 1 may leave the count out ("Účetní kontrola souhlasí."), nothing else
       expect(holes(one.replace("{n}", "")), key).toBe(holes(key.split("|")[1].replace("{n}", "")));
     }
   });
@@ -281,7 +281,7 @@ describe("Czech (CIPW-70)", () => {
     expect(lineName({ label: "AKTIVA CELKEM", en: "Total assets" }, "total_assets")).toBe("Aktiva celkem");
     expect(lineName({ label: "Peněžní prostředky", en: "Cash" }, "cash")).toBe("Peněžní prostředky");
     expect(note("reread: cash current: '20 156' read again as '20186'", names))
-      .toBe("nové čtení: Peněžní prostředky (běžné období): '20 156' přečteno znovu jako '20186'");
+      .toBe("opakované čtení: Peněžní prostředky (běžné období): '20 156' přečteno znovu jako '20186'");
     expect(note(`${NO_STATEMENTS}. The PDF may not hold the statements.`)).toMatch(/^hledání stran: nenalezena rozvaha ani výkaz zisku a ztráty\./);
     expect(note("locate: the PDF also has consolidated statements (pages [12, 13]), not read"))
       .toBe("hledání stran: PDF obsahuje také konsolidované výkazy (strany [12, 13]), ty se nečtou");
@@ -293,7 +293,7 @@ describe("Czech (CIPW-70)", () => {
     expect(note("IČO from the file name; ARES, saved answer of 2026-12-04")).toBe("IČO z názvu souboru; ARES, uložená odpověď z 2026-12-04");
     expect(note("no IČO on the statement, elsewhere in the PDF or in the file name")).toBe("IČO není ve výkazu, jinde v PDF ani v názvu souboru");
     expect(checkName("Net = gross − adjustment (cash)", names)).toBe("Netto = brutto − korekce (Peněžní prostředky)");
-    expect(checkTitle(check({}), names)).toBe("Bilance: řádky nesedí");
+    expect(checkTitle(check({}), names)).toBe("Bilanční rovnost: součet řádků nesouhlasí");
     expect(checkMessage("sum of parts differs by -1,000 CZK")).toBe("součet částí se liší o −1 000 Kč");
     expect(ratioName("current_ratio", "Current ratio")).toBe("Běžná likvidita");
     setLang("en");
